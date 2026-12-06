@@ -52,6 +52,24 @@ its no-network manifest. WebView's request callback cannot observe every
 subresource redirect or WebSocket handshake, so test actual network
 activity on the device in airplane mode.
 
+## Local build evidence
+
+The pinned upstream client passed `npm run typecheck` and `npm run build`
+with Node 24.22.3 and verified LFS payloads in the local checkout. The local
+client directory including its runtime mirror was approximately 4.5 GiB.
+The ARM64 debug APK built with Temurin 17.0.21.1, passed signature verification,
+and contained the packaged server under `lib/arm64-v8a/`. Android lint reported
+zero errors and four warnings. The APK contains no upstream files.
+
+For this build, the server was built from SRV-001 `1756617` plus a local
+implementation of the proposed launch proof while the backend PR is in
+progress. Host execution confirmed the readiness line and HMAC health
+response. Use the final backend implementation to reproduce the package
+once the contract lands. ARM64 execution and APK installation have not
+been tested. The desktop smoke reached the resource loading and account
+connection screens, then timed out waiting for the login form. It did not
+establish login or playability for this specific launcher/backend build.
+
 ## On-device checks
 
 On an ARM64 phone, confirm the ABI, OS and WebView version. Start in airplane
