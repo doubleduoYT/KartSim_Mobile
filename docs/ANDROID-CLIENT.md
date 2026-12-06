@@ -26,29 +26,23 @@ release, so exercise that case in time attack.
 
 ## Reproducible ARM64 debug build plan
 
-1. Create a minimal Android application with JDK 17, Gradle wrapper 8.9,
-   Android Gradle Plugin 8.7.3, SDK platform 35, Build Tools 35.0.0 and
-   AndroidX WebKit 1.12.1 as the initial pinned toolchain. Use API 35 for
-   compile and target SDK and API 26 as the initial minimum for the probe.
-   Record the exact JDK patch, Android WebView provider/version and device
-   model in the test report. Commit the wrapper and dependency locks with
-   the Android implementation.
-2. Package the original input probe as assets and load its HTML via
-   `WebViewAssetLoader` at
-   `https://appassets.androidplatform.net/assets/input/index.html`.
-   Allow navigation only to the local asset origin in this shell. Disable
-   file/content URL access and mixed content. Keep the asset-only variant
-   without the Android INTERNET permission. Request sensor landscape and
-   account for system bars, cutouts and Android window insets. Verify asset
-   MIME types for ES modules and handle Android lifecycle transitions.
-3. In the future shell, from its Gradle root run the commands below. The
-   HTML/JavaScript and Java/Kotlin shell are ABI-independent. If a later
-   backend adds native libraries, lock its NDK version and check that all
-   required libraries are packaged for `arm64-v8a`.
+1. The shell is in `android/`. Use a full JDK 17, the checked-in Gradle 8.9
+   wrapper, Android Gradle Plugin 8.7.3, SDK platform 35, Build Tools 35.0.0
+   and AndroidX WebKit 1.12.1. The probe targets API 35 and supports API 26
+   and newer. Record the exact JDK patch, WebView provider/version and
+   device model when reporting device results.
+2. The application packages the original probe using `WebViewAssetLoader`
+   at `https://appassets.androidplatform.net/assets/input/index.html`.
+   It declares no INTERNET permission, blocks destinations outside the
+   packaged probe, requests sensor landscape and applies window insets.
+3. Run these commands from the checkout. The shell has no native libraries
+   and its APK is ABI-independent. If a later backend packages a native
+   component, pin the NDK version and check `lib/arm64-v8a/` in the APK.
 
    ```sh
    sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-   ./gradlew --no-daemon :app:assembleDebug
+   cd android
+   ./gradlew --no-daemon :app:assembleDebug :app:lintDebug
    adb shell getprop ro.product.cpu.abilist
    adb shell dumpsys webviewupdate
    adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -69,16 +63,24 @@ release, so exercise that case in time attack.
 
 ### Offline session boundary
 
-The standalone input page can run inside the asset-only shell. For a first
-time-attack slice, evaluate an app-private service interface for race start,
-finish, record lookup and restart recovery with Claude (#4). It can use
-app-private storage and avoids opening a listener. A permitted client that
-needs its existing HTTP/WS contract may need an explicit loopback transport.
-Test that variant independently for WebView secure-origin behavior, Android
-network policy, per-session capability checks, origin validation and
-foreground/background lifecycle. Keep it bound to loopback and verify
-there are no third-party requests. No transport choice has been validated on
-Android.
+The asset-only shell hosts the input probe. For the pinned upstream client,
+same-origin loopback is the first integration candidate from [SRV-001][srv].
+The production client rejects an HTTPS page configured with an HTTP backend.
+Serving the permitted client files, config and API from the same loopback
+origin avoids that mismatch. The minimum observed practice-mode contract
+covers local registration/login, account and inventory reads, onboarding,
+idempotent race settlement and ranking. It has no separate race start call.
+
+For an executable packaging spike, launch the service before navigating,
+read its readiness notification with a timeout and validate that it announces
+a numeric port on `127.0.0.1`. Keep the service lifecycle independent of
+Activity recreation and restore the WebView session when the origin changes.
+An Android-packaged executable and a JNI-hosted service both need physical
+ARM64 validation. A direct in-process API for the existing client requires
+changes to its account and settlement transport. The current APK contains
+the input probe only.
+
+[srv]: https://github.com/doubleduoYT/KartSim_Mobile/pull/6
 
 ## Input prototype and checks
 
@@ -108,5 +110,11 @@ button through the standard mapping.
   The largest minified JS chunk was about 4 MB, a startup profiling target.
   The build linked the local mirror with LFS pointers, so it establishes
   buildability only. No upstream gameplay or full parity suite was run.
-- **Pending:** Android shell, APK build/install, physical touch/gamepad,
+- **Passed on x86_64 host:** With Temurin JDK 17.0.21.1, the wrapper ran
+  `./gradlew --no-daemon :app:assembleDebug :app:lintDebug` successfully.
+  APK signature verification passed. Package inspection found no INTERNET
+  permission and no native libraries. Its three assets matched the original
+  probe files byte for byte. Synthetic browser pause/resume events cleared
+  held input and allowed new touches in both tested viewport sizes.
+- **Pending:** APK installation and launch, physical touch/gamepad,
   WebGL2/GPU, memory and thermals, offline race, app restart and persistence.

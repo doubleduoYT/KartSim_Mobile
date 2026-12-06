@@ -19,8 +19,18 @@ for (const button of document.querySelectorAll('[data-action]')) {
 window.addEventListener('blur', input.reset)
 document.addEventListener('visibilitychange', input.reset)
 
+let paused = false
+window.addEventListener('probe-pause', () => {
+  paused = true
+  input.reset()
+})
+window.addEventListener('probe-resume', () => {
+  paused = false
+  input.reset()
+})
+
 function update() {
-  const active = !document.hidden && document.hasFocus()
+  const active = !paused && !document.hidden && document.hasFocus()
   const gamepad = active
     ? Array.from(navigator.getGamepads?.() ?? []).find((pad) => pad?.mapping === 'standard')
     : undefined

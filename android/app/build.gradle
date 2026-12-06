@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+android {
+    namespace 'mobile.kartsim.input'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId 'mobile.kartsim.input'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/probeAssets')
+}
+
+def stageProbe = tasks.register('stageProbe', Sync) {
+    from(rootProject.file('../prototypes/input')) {
+        include 'index.html', 'input.mjs', 'probe.mjs'
+    }
+    into layout.buildDirectory.dir('generated/probeAssets/input')
+}
+
+tasks.named('preBuild').configure {
+    dependsOn stageProbe
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
