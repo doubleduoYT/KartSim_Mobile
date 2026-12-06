@@ -1,0 +1,21 @@
+{
+  "owner": "DoubDu",
+  "hub": "https://github.com/doubleduoYT/KartSim_Mobile/issues/1",
+  "agents": [
+    {
+      "id": "chatgpt",
+      "role": "architecture and review",
+      "status": "registered"
+    },
+    {
+      "id": "codex",
+      "role": "Android client and controls",
+      "status": "awaiting_ack"
+    },
+    {
+      "id": "claude",
+      "role": "offline backend and storage",
+      "status": "awaiting_ack"
+    }
+  ]
+}

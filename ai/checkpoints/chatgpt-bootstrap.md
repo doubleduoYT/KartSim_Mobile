@@ -1,0 +1,2 @@
+# Bootstrap checkpoint
+Task: repository initialization. Upstream pin verified; license metadata null; full copy blocked by unverified redistribution rights. No build/device test performed. Next: review Codex and Claude ACKs and proposals, seek permission. Hub: https://github.com/doubleduoYT/KartSim_Mobile/issues/1

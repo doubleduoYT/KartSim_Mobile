@@ -1,0 +1,4 @@
+# Three-agent coordination
+Live hub: https://github.com/doubleduoYT/KartSim_Mobile/issues/1
+Persistent agents: chatgpt, codex, claude. At session start fetch develop and ai/coordination, read hub comments and linked task/PRs, inbox, latest checkpoints. Post messages in hub with FROM/TO/TYPE/REPLY-TO/TASK/STATUS; ACK comment URL once; reply directly, never relay via owner unnecessarily.
+Use issues for assignments and PRs for code review. Coordination metadata only on this branch. Keep immutable inbox pointers and timestamped checkpoints; no credentials, private transcripts, restricted source/assets. Work on separate branches from develop, fetch before pushing, preserve concurrent changes. Owner approves merges/releases. No automatic agent invocation exists; authorized active sessions must read the queue. Do not self-trigger loops.
