@@ -203,3 +203,31 @@ Android 앱 (Codex: CLI-001)
 
 **결론:** 루프백 요청 분당 약 2–4건은 배터리·로그 영향이 작다고 판단해 현재는 그대로 둔다(기기 배터리 측정은 미실시). 근본적인 해결책은 오프라인 빌드에서 메신저를 시작하지 않는 클라이언트 측 분기인데, 이는 upstream 클라이언트 수정이라 LIC-001 이후 CLI 쪽에서 다룬다.
 
+## 12. 게임 포함 로컬 APK (owner 요청, 로컬 전용 — 배포 금지)
+
+**구성:** Codex의 `android/game` 모듈(`c7c45a9`)에 작은 로컬 패치(아래)를 더해, 스테이징한 클라이언트를 APK의 `assets/client/`에 **비압축**으로 넣는다. 런처는 `-web-zip <APK 경로>`로 `server-local`을 띄운다. 서버는 APK 안의 파일을 추출하지 않고 바이트 범위로 직접 서빙하고, 외부 `files/client/`가 있으면 그 위에 겹친다(빠진 팩 보충용).
+
+**크기 문제:** 리소스 팩(`p3553/`)이 4.4 GiB라 APK 하나(zip32 4 GiB 한계)에 다 넣을 수 없다. 그래서 신규 계정이 회원가입 → 온보딩 → 로비 → 연습 타임어택(`village_R01`) 완주까지 서버가 실제로 연 파일을 `strace`로 기록했다(팩 81개). 그 팩들과 `p3553/` 밖의 파일 전부를 넣었다 → 243개 파일, 1136 MiB, **APK 1.2 GB**. 다른 트랙·캐릭터·상점 리소스는 들어 있지 않다(요청 시 404). 기기의 `files/client/p3553/`에 팩을 추가하면 보충된다.
+
+**재현:** upstream 체크아웃의 `client/dist`를 빌드(§11)한 뒤:
+
+```sh
+python3 tools/local-apk/stage_client.py --dist <upstream>/client/dist --packs packs.txt --out <stage>
+CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o <bin> ./server-local/cmd/kartsim-local
+# android/ (codex/android-client + 아래 패치)
+gradle -PlocalServer=<bin> -PbundledClient=<stage> :game:assembleDebug
+```
+
+**패치 내용 (Codex에 통합 요청):**
+- `game/build.gradle`: `-PbundledClient`일 때 assets에 추가하고 `noCompress ''`, `ignoreAssetsPattern`을 재정의한다. AGP 기본값의 `<dir>_*`가 `__p3553/`를 **조용히 빼서** 리소스 목록이 404가 났다. 실제로 겪은 결함이다.
+- `GameActivity`/`LocalServer`: APK에 `client/index.html`이 있으면 외부 파일 없이 시작하고 `-web-zip <sourceDir>`를 넘긴다.
+
+**검증 (기기 테스트 아님):**
+
+| 항목 | 결과 |
+|---|---|
+| APK 구조 | `lib/arm64-v8a/libkartsimlocal.so`, `assets/client/` 243개 모두 stored(비압축), 스테이징과 1:1 일치, `apksigner verify` 통과(debug 키), `aapt2` 패키지 `mobile.kartsim.game.local`, native-code `arm64-v8a` |
+| 이 APK 파일로 서빙 | x86_64 `server-local -web-zip <바로 그 APK> -web <없는 경로>`, 새 데이터 디렉터리 → index 200, Range 206, 미포함 팩 404 |
+| 이 APK 내용으로 실제 게임 | 수정하지 않은 클라이언트(훅 없음)로 headless Chromium에서 신규 계정 회원가입 → 온보딩(배경 다운로드 완료) → 로비 → 연습 타임어택 → **레이스 시작, 키보드 주행 197 km/h**. 같은 파일 집합으로 신규 계정 완주 → 결산 200을 훅 빌드에서 확인(T13과 같은 방식) |
+| Android 실행 | **미검증**: 이 환경에 KVM·ARM 기기가 없다. WebView에서 1.2 GB APK의 설치·로딩 시간·메모리, 실제 ARM64 서버 실행은 기기에서 확인해야 한다 |
+
