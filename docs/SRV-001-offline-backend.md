@@ -63,6 +63,7 @@ Android 앱 (Codex: CLI-001)
 - **포트 정책 (Codex 리뷰 반영):** WebView 저장소(localStorage, IndexedDB 고스트, OPFS/Cache 리소스 캐시)는 origin(=포트)별로 분리됩니다. 매 실행 랜덤 포트(`127.0.0.1:0`)면 서버 쪽 계정·기록은 남아도 클라이언트 쪽 고스트·설정·리소스 캐시가 매번 사라지고 재로그인이 필요합니다. 따라서 **설치 시 한 번 고른 고정 포트**(셸이 저장, `-listen 127.0.0.1:<port>`)를 기본으로 하고, 점유되어 있을 때만 다른 포트로 바꾸되 그 사실을 사용자에게 알리고 재로그인 경로를 둡니다. 셸은 readiness 줄의 origin이 정확히 `http://127.0.0.1:<port>`인지 확인하고, 제한 시간 안에 `/multiplayer/healthz` 200을 받은 뒤에만 WebView를 이동합니다.
 - **패키징 (미검증)**: Android 10+는 앱 쓰기 가능 디렉터리의 실행 파일 exec를 막으므로, 바이너리를 `jniLibs/arm64-v8a/libkartsimlocal.so`로 넣고 `nativeLibraryDir`에서 실행(`useLegacyPackaging=true`)하거나, `-buildmode=c-shared`/gomobile로 JNI 라이브러리화하는 두 가지 안이 있음. 수명주기(백그라운드 종료·재시작) 포함해 Codex와 기기에서 결정 필요.
 - **저장소 선택**: 단일 기기·단일 플레이어 데이터량이 작아 JSON 단일 문서로 충분. `store.Store` 경계를 두었으므로 레코드·리플레이가 커지면 SQLite(`modernc.org/sqlite`, 순수 Go)로 교체 가능.
+- **단일 writer**: `store.Open`이 `save.json.lock`에 배타적 `flock`(non-blocking)을 잡고 `Close`까지 유지. 같은 저장 디렉터리로 두 번째 인스턴스를 띄우면 종료 코드 **3**, readiness 줄 없음. SIGTERM 시 진행 중 요청이 끝난 뒤(최대 5초) 해제, 강제 종료 시 커널이 해제. flock은 open file description 단위라 같은 프로세스 안의 두 번째 Open(JNI 방식에서 Activity 재생성)도 거부됨. 잔여 위험: 5초 안에 끝나지 않는 요청이 있으면 그 요청이 잠금 해제 후 쓸 수 있음(요청 본문 상한상 실질 가능성 낮음).
 
 ## 5. 구현된 API 표면 (`server-local`)
 
@@ -109,6 +110,8 @@ Android 앱 (Codex: CLI-001)
 | T11 | 부팅~레이스 중 외부(비-루프백) 요청 수 | **0** |
 | T12 | 새 브라우저 컨텍스트에서 재로그인 → 서버 저장 프로필로 온보딩 없이 로비 진입, 페이지 리로드 시 저장 토큰으로 자동 로그인 | **PASS** |
 | T13 | 1줄 테스트 훅 빌드(로컬 전용)로 연습 타임어택 자동 완주 → 결산 → 서버 재시작 후 랭킹·exp 확인 | **PASS** (데스크톱, §11.1) |
+| T14 | 단일 writer: `TestSingleWriter`, `TestFailedOpenReleasesLock` + 실제 바이너리로 두 번째 인스턴스(종료 3, stdout 비어 있음), SIGTERM 후 재기동, `kill -9` 후 재기동 | **PASS** (x86_64 Linux) |
+| T15 | 메신저 재시도 측정(실제 빌드 페이지, 3분): 라우트 없음 / 빈 `GET /api/messenger/state` 임시 스텁 | §11.2 |
 
 ## 8. 미검증 (기기 테스트 전 — 주장하지 않음)
 
@@ -154,7 +157,7 @@ Android 앱 (Codex: CLI-001)
 
 | 호출 | 영향 | 제안 |
 |---|---|---|
-| `GET/WS /api/messenger/state`, `/api/messenger/ws` | 백오프하며 계속 재연결 (모바일 배터리·로그 소음) | 빈 상태 + 즉시 종료 WS, 또는 클라이언트 설정으로 비활성 — Codex와 협의 |
+| `GET/WS /api/messenger/state`, `/api/messenger/ws` | 백오프하며 계속 재연결 — 정상 상태 약 30초마다 WS 1회 + state 1회 (§11.2 실측) | 서버만으로는 정직하게 멈출 방법 없음(§11.2). 현 상태 유지 또는 권리 확보 후 클라이언트에서 오프라인 시 메신저 미시작 |
 | `GET /api/records/<owner>/ghost-summary-index` | 404 → 클라이언트가 무시 (로컬 저장 유지) | 선택: 기기 간 백업용 저장 |
 | `GET /api/maps` | 맵 공방 목록 실패 (부팅에는 영향 없음) | 빈 목록 스텁 |
 | `GET /api/vehicle-settings` | 빈 설정으로 계속 | 필요 시 빈 응답 |
@@ -181,4 +184,20 @@ Android 앱 (Codex: CLI-001)
 | `PUT /api/records/<owner>/ghost-summary-index` | 404 `OFFLINE_UNSUPPORTED` — 클라이언트가 무시하고 계속 |
 
 **한계:** 1줄 훅이 들어간 빌드다. 화면 출력·입력은 headless Chromium의 SwiftShader 렌더링이다. 전용 결과(시상) 화면이 따로 떴는지는 캡처 간격 때문에 확인하지 못했고, 완주 뒤 준비 화면에 기록이 반영된 것만 확인했다.
+
+### 11.2 메신저 재연결 측정 (데스크톱, 실제 빌드 페이지)
+
+**코드 읽기 (`messenger/messenger-connection.ts`):** WS가 닫히면 close code 4001(세션 종료)·4002(다른 창이 인계)만 재연결을 멈춘다. 그 외에는 `BACKOFF_MS = [1s, 2s, 5s, 10s, 30s]` ×(0.8–1.2) 지터로 재시도하고, 다섯 번째 시도부터는 30초 상한이 계속 유지된다. 상태를 아직 받지 못했으면 매번 `GET /api/messenger/state`도 함께 호출한다.
+
+| 조건 | 측정 (약 3분) |
+|---|---|
+| 현재 `server-local` (라우트 없음 → WS 실패, state 404) | 정상 상태에서 약 27–34초마다 WS 1회 + `GET state` 404 1회 → **분당 약 4건, 모두 루프백** |
+| 빈 state 임시 스텁(`{"me":{...}}`, 커밋하지 않음) | state는 200 한 번 뒤 중단, **WS 재시도는 그대로 계속** → 분당 약 2건 |
+
+**서버 쪽 선택지 평가:**
+- close 4001: 클라이언트가 세션 종료로 처리해 **로그인 화면으로 돌아감**. 사용 불가.
+- close 4002: 재시도는 멈추지만 메신저 창에 "已在其他窗口登录"(다른 창에서 로그인됨)이 표시됨. 사실이 아니므로 쓰지 않음.
+- 빈 state: 요청 수만 절반으로 줄고, 친구가 0명인 메신저처럼 보이게 함. 이득이 작아 구현하지 않음.
+
+**결론:** 루프백 요청 분당 약 2–4건은 배터리·로그 영향이 작다고 판단해 현재는 그대로 둔다(기기 배터리 측정은 미실시). 근본적인 해결책은 오프라인 빌드에서 메신저를 시작하지 않는 클라이언트 측 분기인데, 이는 upstream 클라이언트 수정이라 LIC-001 이후 CLI 쪽에서 다룬다.
 

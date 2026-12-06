@@ -141,36 +141,68 @@ type Store struct {
 	mu    sync.Mutex
 	path  string
 	state *State
+	lock  *os.File // held while open: one writer per save
 }
 
 // ErrNewerSchema means the save was written by a newer build.
 var ErrNewerSchema = errors.New("store: save file has a newer schema version")
 
+// ErrLocked means another open Store (in this or another process) owns the save.
+var ErrLocked = errors.New("store: save is already open by another kartsim-local instance")
+
 // Open loads path, or starts empty when it does not exist yet. A corrupt
-// save is reported, never silently replaced.
-func Open(path string) (*Store, error) {
-	st := &Store{path: path, state: newState()}
+// save is reported, never silently replaced. It holds an exclusive lock on
+// path+".lock" until Close, so only one Store writes a given save; a second
+// Open fails with ErrLocked.
+func Open(path string) (st *Store, err error) {
+	st = &Store{path: path, state: newState()}
 	if path == "" {
 		return st, nil
 	}
+	if st.lock, err = lockFile(path + ".lock"); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			st.releaseLock()
+			st = nil
+		}
+	}()
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return st, nil
 	}
 	if err != nil {
-		return nil, err
+		return st, err
 	}
 	var loaded State
 	if err := json.Unmarshal(data, &loaded); err != nil {
-		return nil, fmt.Errorf("store: corrupt save %s: %w", path, err)
+		return st, fmt.Errorf("store: corrupt save %s: %w", path, err)
 	}
 	if loaded.Version > SchemaVersion {
-		return nil, ErrNewerSchema
+		return st, ErrNewerSchema
 	}
 	loaded.Version = SchemaVersion
 	loaded.normalize()
 	st.state = &loaded
 	return st, nil
+}
+
+// Close releases the writer lock. Every Update has already reached disk, so
+// there is nothing to flush. The Store must not be used afterwards.
+func (st *Store) Close() error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.releaseLock()
+}
+
+func (st *Store) releaseLock() error {
+	if st.lock == nil {
+		return nil
+	}
+	err := st.lock.Close() // closing the descriptor drops the flock
+	st.lock = nil
+	return err
 }
 
 // View runs fn with read access to the state. fn must not keep references.

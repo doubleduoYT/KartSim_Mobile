@@ -37,9 +37,16 @@ type origins []string
 func (o *origins) String() string     { return strings.Join(*o, ",") }
 func (o *origins) Set(v string) error { *o = append(*o, v); return nil }
 
+// exitSaveLocked tells the launcher that another instance already owns the
+// save directory (it must not start a second writer or treat this as a crash).
+const exitSaveLocked = 3
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "kartsim-local:", err)
+		if errors.Is(err, store.ErrLocked) {
+			os.Exit(exitSaveLocked)
+		}
 		os.Exit(1)
 	}
 }
@@ -66,6 +73,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	defer st.Close() // after Serve returns, i.e. after in-flight requests finished
 	cfg := api.Config{AllowedOrigins: allowed, Rules: api.DefaultRules(), WebDir: *webDir, Logger: logger}
 	if *tracksFile != "" {
 		var ids []string
@@ -100,7 +108,9 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	drained := make(chan struct{})
 	go func() {
+		defer close(drained)
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -109,6 +119,9 @@ func run() error {
 	if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	// Serve returns as soon as Shutdown begins; keep the save lock until
+	// in-flight requests have finished so a successor never overlaps a write.
+	<-drained
 	return nil
 }
 

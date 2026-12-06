@@ -26,6 +26,9 @@ func TestPersistsAcrossReopen(t *testing.T) {
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("save mode %v, want 0600", info.Mode().Perm())
 	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
 	again, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -35,9 +38,12 @@ func TestPersistsAcrossReopen(t *testing.T) {
 			t.Fatalf("not persisted: %+v", s.Accounts)
 		}
 	})
+	again.Close()
 	entries, _ := os.ReadDir(filepath.Dir(path))
-	if len(entries) != 1 {
-		t.Fatalf("temp files left behind: %v", entries)
+	for _, e := range entries { // the lock file is kept on purpose; removing it would race
+		if e.Name() != "save.json" && e.Name() != "save.json.lock" {
+			t.Fatalf("temp file left behind: %s", e.Name())
+		}
 	}
 }
 
@@ -87,4 +93,63 @@ func TestSettlementsAreBounded(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+func TestSingleWriter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "save.json")
+	first, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second, err := Open(path); !errors.Is(err, ErrLocked) || second != nil {
+		t.Fatalf("second open: %v %v, want ErrLocked", second, err)
+	}
+	if err := first.Update(func(s *State) error { s.Accounts["a"] = &Account{Username: "a"}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	third, err := Open(path)
+	if err != nil {
+		t.Fatalf("open after close: %v", err)
+	}
+	defer third.Close()
+	third.View(func(s *State) {
+		if s.Accounts["a"] == nil {
+			t.Fatal("write before close was lost")
+		}
+	})
+}
+
+func TestFailedOpenReleasesLock(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "save.json")
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path); err == nil {
+		t.Fatal("corrupt save opened")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Open(path) // the failed Open must not keep the lock
+	if err != nil {
+		t.Fatalf("open after failed open: %v", err)
+	}
+	st.Close()
+}
+
+func TestMemoryStoreHasNoLock(t *testing.T) {
+	a, err := Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Close()
+	b.Close()
 }

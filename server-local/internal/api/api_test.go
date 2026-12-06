@@ -21,6 +21,7 @@ type harness struct {
 	h   http.Handler
 	now time.Time
 	api *API
+	st  *store.Store
 }
 
 func newHarness(t *testing.T, path string, mutate ...func(*Config)) *harness {
@@ -29,7 +30,8 @@ func newHarness(t *testing.T, path string, mutate ...func(*Config)) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hs := &harness{t: t, now: time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)}
+	t.Cleanup(func() { st.Close() })
+	hs := &harness{t: t, st: st, now: time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)}
 	cfg := Config{Origin: origin, Rules: DefaultRules(), Iterations: 1000, Now: func() time.Time { return hs.now }}
 	for _, m := range mutate {
 		m(&cfg)
@@ -363,6 +365,7 @@ func TestSurvivesRestart(t *testing.T) {
 	hs.do("POST", "/api/timeattack/settle", token,
 		map[string]any{"trackId": "forest_I01", "elapsedMs": 88000, "requestId": "run-000001", "mode": "practice"})
 
+	hs.st.Close() // a restart: the old process releases the save first
 	restarted := newHarness(t, path)
 	code, acc := restarted.do("GET", "/api/account", token, nil)
 	if code != 200 || acc["progress"].(map[string]any)["exp"].(float64) != 30 {
@@ -402,6 +405,7 @@ func TestAccountProfile(t *testing.T) {
 	if code, b := hs.do("PUT", "/api/account/profile", token, doc); code != 200 {
 		t.Fatalf("put %d %v", code, b)
 	}
+	hs.st.Close()
 	restarted := newHarness(t, path)
 	code, got := restarted.do("GET", "/api/account/profile", token, nil)
 	if code != 200 || got["favoriteTracks"].([]any)[0] != "forest_I01" || len(got["garage"].(string)) != 200<<10 {

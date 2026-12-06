@@ -17,4 +17,9 @@ Flags: `-listen` (loopback only, default `127.0.0.1:0`), `-data` (save directory
 `-web` (serve a locally built client same-origin), `-allow-origin` (extra CORS origin, repeatable),
 `-tracks` / `-levels` (optional game data from the user's own local copy; never committed).
 
+Single writer: the save directory is locked (`flock` on `save.json.lock`) while the process runs.
+A second instance on the same `-data` exits with code **3** and prints no `KARTSIM_LOCAL_ORIGIN`
+line; the lock is released after in-flight requests drain on SIGTERM, and by the kernel if the
+process is killed.
+
 Status: builds for android/arm64; **not yet executed on an ARM64 device**.
