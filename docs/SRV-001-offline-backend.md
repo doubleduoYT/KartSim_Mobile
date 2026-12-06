@@ -111,6 +111,8 @@ Android 앱 (Codex: CLI-001)
 | T12 | 새 브라우저 컨텍스트에서 재로그인 → 서버 저장 프로필로 온보딩 없이 로비 진입, 페이지 리로드 시 저장 토큰으로 자동 로그인 | **PASS** |
 | T13 | 1줄 테스트 훅 빌드(로컬 전용)로 연습 타임어택 자동 완주 → 결산 → 서버 재시작 후 랭킹·exp 확인 | **PASS** (데스크톱, §11.1) |
 | T14 | 단일 writer: `TestSingleWriter`, `TestFailedOpenReleasesLock` + 실제 바이너리로 두 번째 인스턴스(종료 3, stdout 비어 있음), SIGTERM 후 재기동, `kill -9` 후 재기동 | **PASS** (x86_64 Linux) |
+| T16 | readiness/launch-proof 계약 (hub 7454816320, Codex ACK 7454844871): `TestLaunchProof`, `TestReadLaunchKey` + 실제 바이너리를 Python 런처 에뮬레이터로 — 정상 proof, 틀린 키 거부, 선점 포트에 가짜 healthz 서버 → 종료 4·READY 없음·가짜 proof 거부, 대체 포트 proof, 두 번째 writer 종료 3, 잘못된 키 종료 1 | **PASS** (x86_64 Linux) |
+| T17 | `-web-zip`: APK(zip) 안 `assets/client/`를 추출 없이 서빙 — 비압축 항목은 바이트 범위로 직접 읽기(Range 206 확인), 압축 항목은 64 MiB 이하만, `..`·접두사 밖 항목 거부, 디렉터리 목록 숨김, `-web` 디렉터리가 있으면 우선 | **PASS** (`internal/webfs` 테스트) |
 | T15 | 메신저 재시도 측정(실제 빌드 페이지, 3분): 라우트 없음 / 빈 `GET /api/messenger/state` 임시 스텁 | §11.2 |
 
 ## 8. 미검증 (기기 테스트 전 — 주장하지 않음)

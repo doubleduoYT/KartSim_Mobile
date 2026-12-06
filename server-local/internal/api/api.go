@@ -11,12 +11,17 @@
 package api
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -27,6 +32,7 @@ import (
 
 	"kartsim-mobile/server-local/internal/auth"
 	"kartsim-mobile/server-local/internal/store"
+	"kartsim-mobile/server-local/internal/webfs"
 )
 
 // Config configures one API instance.
@@ -41,7 +47,14 @@ type Config struct {
 	// Tracks, when non-empty, is the set of track IDs that settle accepts.
 	Tracks map[string]bool
 	// WebDir, when set, is served for non-API paths (the built client).
-	WebDir     string
+	WebDir string
+	// Web, when set, is served for non-API paths and takes precedence over
+	// WebDir (e.g. the client inside the APK layered under a directory).
+	Web fs.FS
+	// LaunchKey, when set, lets the launcher authenticate this process: a
+	// health check carrying X-KartSim-Launch-Challenge gets launchProof =
+	// HMAC-SHA256(LaunchKey, "kartsim-local/health\n"+Origin+"\n"+challenge).
+	LaunchKey  []byte
 	Iterations int
 	Now        func() time.Time
 	Logger     *slog.Logger
@@ -80,9 +93,7 @@ func New(cfg Config, st *store.Store) (*API, error) {
 // Handler returns the guarded HTTP handler.
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /multiplayer/healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "offline": true})
-	})
+	mux.HandleFunc("GET /multiplayer/healthz", a.healthz)
 	mux.HandleFunc("GET /multiplayer-config.js", a.configScript)
 	mux.HandleFunc("GET /multiplayer/auth/config", a.authConfig)
 	mux.HandleFunc("POST /multiplayer/auth/register", a.register)
@@ -107,8 +118,12 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /local/diagnostics", a.diagnostics)
 	mux.HandleFunc("/api/", a.unsupportedPath)
 	mux.HandleFunc("/multiplayer/", a.unsupportedPath)
-	if a.cfg.WebDir != "" {
-		mux.Handle("/", http.FileServer(http.Dir(a.cfg.WebDir)))
+	web := a.cfg.Web
+	if web == nil && a.cfg.WebDir != "" {
+		web = os.DirFS(a.cfg.WebDir)
+	}
+	if web != nil {
+		mux.Handle("/", http.FileServerFS(webfs.NoListing(web)))
 	} else {
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
 	}
@@ -541,4 +556,21 @@ func (a *API) diagnostics(w http.ResponseWriter, r *http.Request) {
 	a.mu.Unlock()
 	sort.Slice(paths, func(i, j int) bool { return paths[i]["path"].(string) < paths[j]["path"].(string) })
 	writeJSON(w, http.StatusOK, map[string]any{"unsupported": paths})
+}
+
+// launchChallenge is 16–64 bytes of base64url without padding.
+var launchChallenge = regexp.MustCompile(`^[A-Za-z0-9_-]{22,86}$`)
+
+func (a *API) healthz(w http.ResponseWriter, r *http.Request) {
+	body := map[string]any{"ok": true, "offline": true}
+	if challenge := r.Header.Get("X-KartSim-Launch-Challenge"); challenge != "" && len(a.cfg.LaunchKey) > 0 {
+		if !launchChallenge.MatchString(challenge) {
+			writeError(w, http.StatusBadRequest, "INVALID_CHALLENGE")
+			return
+		}
+		mac := hmac.New(sha256.New, a.cfg.LaunchKey)
+		mac.Write([]byte("kartsim-local/health\n" + a.cfg.Origin + "\n" + challenge))
+		body["launchProof"] = base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	}
+	writeJSON(w, http.StatusOK, body)
 }
