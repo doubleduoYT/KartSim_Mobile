@@ -1,0 +1,16 @@
+/upstream/
+/KartSim-upstream/
+/mirror/
+/recovered/
+*.rho
+*.rho5
+*.apk
+*.aab
+*.jks
+*.keystore
+.env
+.env.*
+node_modules/
+.gradle/
+local.properties
+**/build/
