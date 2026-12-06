@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KartSim Mobile input probe</title>
+<style>
+  body {
+    background: #111827;
+    color: #f9fafb;
+    font: 1rem system-ui, sans-serif;
+    margin: 0;
+    padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+      max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  }
+  h1 { font-size: 1.25rem; }
+  output { display: block; white-space: pre; font-family: monospace; }
+  .controls { display: flex; flex-wrap: wrap; gap: .75rem; margin-block: 1.5rem; }
+  button {
+    min-width: 4rem;
+    min-height: 3.5rem;
+    padding: .5rem;
+    font: inherit;
+    touch-action: none;
+    user-select: none;
+  }
+</style>
+<h1>Input probe</h1>
+<p>Hold multiple controls together or use a standard gamepad. Try both screen orientations.</p>
+<output id="state" aria-live="off"></output>
+<div class="controls">
+  <button type="button" data-action="left">Left</button>
+  <button type="button" data-action="right">Right</button>
+  <button type="button" data-action="accelerate">Accelerate</button>
+  <button type="button" data-action="brake">Brake</button>
+  <button type="button" data-action="drift">Drift</button>
+</div>
+<script type="module" src="./probe.mjs"></script>
+</html>
