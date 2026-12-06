@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+android {
+    namespace 'mobile.kartsim.game'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId 'mobile.kartsim.game.local'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1-local'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += '**/libkartsimlocal.so'
+        }
+    }
+    sourceSets.main.jniLibs.srcDir layout.buildDirectory.dir('generated/server')
+}
+
+def serverBinary = rootProject.file(providers.gradleProperty('localServer').get())
+def stageServer = tasks.register('stageServer', Sync) {
+    from(serverBinary) { rename { 'libkartsimlocal.so' } }
+    into layout.buildDirectory.dir('generated/server/arm64-v8a')
+    doFirst {
+        if (!serverBinary.isFile()) {
+            throw new GradleException("Missing Android ARM64 server binary: ${serverBinary}")
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn stageServer }
