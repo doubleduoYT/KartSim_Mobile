@@ -42,7 +42,7 @@
 1. **로그인 게이트 필수**: 시작 시 `GET /multiplayer/auth/config` → 로그인/회원가입 → `GET /api/account` + `GET /api/inventory`. 오프라인이라도 로컬 계정이 있어야 함. (`server-local`이 로컬 계정 제공)
 2. **origin 검사**: `fetchAuthConfig`는 응답 `backendOrigin`이 설정값과 같거나, 페이지와 백엔드가 같은 origin이면서 `null`일 것을 요구. `server-local`은 항상 자기 origin을 돌려주므로 두 경우 모두 통과 (실행 검증).
 3. **Secure context 필요**: 클라이언트 주석상 `crypto.subtle`, `crypto.randomUUID`, OPFS를 사용. `http://127.0.0.1:<port>`는 브라우저에서 잠재적으로 신뢰되는 origin이므로 same-origin 루프백이면 충족될 것으로 예상 — **Android WebView 기기 검증 필요**.
-4. **HTTPS 페이지 + HTTP 백엔드**: 개발용 설정 빌더(`createLocalMultiplayerConfig`)는 HTTPS 페이지에 HTTP 백엔드를 거부. WebViewAssetLoader(`https://appassets.androidplatform.net`) + 루프백 HTTP 조합은 이 검사, mixed content, Chromium Local Network Access 정책에 걸릴 수 있음 → **same-origin 루프백을 1순위로 권장**하는 이유.
+4. **HTTPS 페이지 + HTTP 백엔드 거부**: 로그인 게이트가 쓰는 운영 경로 `multiplayerBackendOrigin()`(`client/src/multiplayer/backend-origin.ts`)이 HTTPS 페이지에서 HTTP 백엔드를 `"HTTPS 网页必须连接 HTTPS 联机后端。"` 오류로 거부합니다(개발용 `createLocalMultiplayerConfig`도 동일). 따라서 **수정하지 않은 클라이언트**를 WebViewAssetLoader(`https://appassets.androidplatform.net`)에서 띄우고 `http://127.0.0.1` 백엔드에 붙이는 조합은 시작 단계에서 실패합니다(정적 분석, 기기 미검증). 루프백에 TLS를 붙이려면 자체 서명 인증서 신뢰 처리가 필요해 복잡도가 큽니다 → **same-origin 루프백(`http://127.0.0.1:<port>`에서 페이지와 API 모두 서빙)을 1순위로 권장**하는 핵심 근거입니다.
 5. **`shouldInterceptRequest` 대안의 한계**: Android `WebResourceRequest`는 POST 본문을 노출하지 않음(공개 API 제약, 기기 미검증). 결산/로그인이 모두 JSON POST이므로 인터셉트 방식은 클라이언트 `fetch` 래핑(JS 브리지) 같은 클라이언트 수정을 동반해야 함 → 2순위.
 
 ## 4. 제안 아키텍처
