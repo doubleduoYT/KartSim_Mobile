@@ -35,12 +35,19 @@ func (a *API) guard(next http.Handler) http.Handler {
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		limit := int64(maxBodyBytes)
+		if r.URL.Path == "/api/account/profile" {
+			limit = maxProfileBytes
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }
 
-const maxBodyBytes = 64 << 10
+const (
+	maxBodyBytes    = 64 << 10
+	maxProfileBytes = 1 << 20
+)
 
 func (a *API) corsOrigin(origin string) bool {
 	for _, allowed := range a.cfg.AllowedOrigins {

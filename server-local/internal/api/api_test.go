@@ -386,3 +386,48 @@ func TestConfigScript(t *testing.T) {
 		t.Fatalf("config script %d %s", rec.Code, body)
 	}
 }
+
+func TestAccountProfile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "save.json")
+	hs := newHarness(t, path)
+	token := hs.onboard("player", "Player")
+	if code, b := hs.do("GET", "/api/account/profile", token, nil); code != 404 || b["error"] != "PROFILE_NOT_FOUND" {
+		t.Fatalf("empty profile %d %v", code, b)
+	}
+	if code, b := hs.do("PUT", "/api/account/profile", token, map[string]any{"favoriteTracks": []string{}}); code != 400 || b["error"] != "INVALID_PROFILE" {
+		t.Fatalf("no equipment %d %v", code, b)
+	}
+	doc := map[string]any{"equipment": map[string]any{"3": 0}, "favoriteTracks": []string{"forest_I01"},
+		"garage": strings.Repeat("x", 200<<10)}
+	if code, b := hs.do("PUT", "/api/account/profile", token, doc); code != 200 {
+		t.Fatalf("put %d %v", code, b)
+	}
+	restarted := newHarness(t, path)
+	code, got := restarted.do("GET", "/api/account/profile", token, nil)
+	if code != 200 || got["favoriteTracks"].([]any)[0] != "forest_I01" || len(got["garage"].(string)) != 200<<10 {
+		t.Fatalf("get after restart %d", code)
+	}
+	if code, _ := hs.do("GET", "/api/account/profile", "", nil); code != 401 {
+		t.Fatal("profile readable without login")
+	}
+}
+
+func TestLobbyStubs(t *testing.T) {
+	hs := newHarness(t, "")
+	token := hs.onboard("player", "Player")
+	_, m := hs.do("GET", "/api/timeattack/missions?trackId=village_R01", token, nil)
+	requireKeys(t, "missions", m, "trackId", "goals", "duel", "recordGoalMs")
+	if len(m["goals"].([]any)) != 0 || m["duel"] != nil {
+		t.Fatalf("missions %v", m)
+	}
+	if code, _ := hs.do("GET", "/api/timeattack/missions?trackId=../x", token, nil); code != 400 {
+		t.Fatal("bad track accepted")
+	}
+	_, n := hs.do("GET", "/api/notices", token, nil)
+	requireKeys(t, "notices", n, "notices", "rewardBox")
+	_, p := hs.do("GET", "/api/lobby/promos", "", nil)
+	requireKeys(t, "promos", p, "interval", "carousel", "boards")
+	if code, _ := hs.do("GET", "/api/notices", "", nil); code != 401 {
+		t.Fatal("notices without login")
+	}
+}

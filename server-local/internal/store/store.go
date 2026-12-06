@@ -46,6 +46,9 @@ type Account struct {
 	Wallet       Wallet `json:"wallet"`
 	Onboarded    bool   `json:"onboarded"`
 	Items        []Item `json:"items"`
+	// Profile is the client's account-bound profile document (equipment,
+	// favourites, My Room, garage builds), stored as the client sent it.
+	Profile json.RawMessage `json:"profile,omitempty"`
 }
 
 // Session maps a stored token hash to an account.

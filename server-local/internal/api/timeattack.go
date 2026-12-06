@@ -208,3 +208,15 @@ func (a *API) ranking(w http.ResponseWriter, r *http.Request, user string) {
 	})
 	writeJSON(w, http.StatusOK, body)
 }
+
+// missions is GET /api/timeattack/missions. Training goals and duels are
+// built from original game data (LIC-001), so offline answers an empty set:
+// the ready screen shows no goal cards instead of an error.
+func (a *API) missions(w http.ResponseWriter, r *http.Request, user string) {
+	trackID := r.URL.Query().Get("trackId")
+	if !a.trackAllowed(trackID) {
+		writeError(w, http.StatusBadRequest, "INVALID_TRACK")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"trackId": trackID, "goals": []any{}, "duel": nil, "recordGoalMs": 0})
+}

@@ -92,8 +92,18 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/account", a.authed(a.account))
 	mux.HandleFunc("GET /api/inventory", a.authed(a.inventory))
 	mux.HandleFunc("POST /api/account/starter", a.authed(a.starter))
+	mux.HandleFunc("GET /api/account/profile", a.authed(a.getProfile))
+	mux.HandleFunc("PUT /api/account/profile", a.authed(a.putProfile))
 	mux.HandleFunc("POST /api/timeattack/settle", a.authed(a.onboarded(a.settle)))
 	mux.HandleFunc("GET /api/timeattack/ranking", a.authed(a.ranking))
+	mux.HandleFunc("GET /api/timeattack/missions", a.authed(a.missions))
+	// Empty but well-formed answers for lobby panels that have no offline content.
+	mux.HandleFunc("GET /api/notices", a.authed(func(w http.ResponseWriter, r *http.Request, _ string) {
+		writeJSON(w, http.StatusOK, map[string]any{"notices": []any{}, "rewardBox": 0})
+	}))
+	mux.HandleFunc("GET /api/lobby/promos", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"interval": 5, "carousel": []any{}, "boards": []any{}})
+	})
 	mux.HandleFunc("GET /local/diagnostics", a.diagnostics)
 	mux.HandleFunc("/api/", a.unsupportedPath)
 	mux.HandleFunc("/multiplayer/", a.unsupportedPath)
@@ -466,6 +476,49 @@ func (a *API) starter(w http.ResponseWriter, r *http.Request, user string) {
 		return
 	}
 	writeJSON(w, http.StatusOK, body)
+}
+
+// getProfile is GET /api/account/profile: the stored document, or 404
+// PROFILE_NOT_FOUND before the client's first save (the client then builds
+// its default profile and saves it).
+func (a *API) getProfile(w http.ResponseWriter, r *http.Request, user string) {
+	var doc json.RawMessage
+	a.store.View(func(s *store.State) { doc = append(json.RawMessage(nil), s.Accounts[user].Profile...) })
+	if len(doc) == 0 {
+		writeError(w, http.StatusNotFound, "PROFILE_NOT_FOUND")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(doc)
+}
+
+// putProfile is PUT /api/account/profile. The document must be a JSON object
+// with an equipment object. Upstream also checks that equipped shop items are
+// owned; offline there is no shop, so the document is stored as sent.
+func (a *API) putProfile(w http.ResponseWriter, r *http.Request, user string) {
+	var doc map[string]json.RawMessage
+	if err := readJSON(r, &doc); err != nil {
+		a.writeErr(w, err)
+		return
+	}
+	eq, ok := doc["equipment"]
+	if !ok || len(eq) == 0 || eq[0] != '{' {
+		writeError(w, http.StatusBadRequest, "INVALID_PROFILE")
+		return
+	}
+	encoded, err := json.Marshal(doc)
+	if err == nil {
+		err = a.store.Update(func(s *store.State) error {
+			s.Accounts[user].Profile = encoded
+			return nil
+		})
+	}
+	if err != nil {
+		a.writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // ---- diagnostics ----

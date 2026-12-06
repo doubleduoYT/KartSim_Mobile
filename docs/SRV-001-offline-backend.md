@@ -13,7 +13,7 @@
 | Redis가 필수인가? | **아니오** | Redis 없이 기동 실측: 약 15초 대기 후 "MySQL-only caches" 모드, 멀티플레이 엔드포인트만 503 |
 | Go 서비스가 android/arm64로 빌드되나? | **예, 단 우회 필요** | `GOOS=android`는 `github.com/wlynxg/anet`(pion 의존) linkname 오류. `-ldflags=-checklinkname=0` 또는 `GOOS=linux` 정적 빌드로 성공 |
 | 클라이언트에 오프라인/게스트 경로가 있나? | **없음** | `client/src/account/login-gate.ts`: "There is no guest or offline path". 데이터 서비스 연결이 필수 |
-| 오프라인 타임어택 최소 백엔드는 가능한가? | **가능(프로토타입 검증)** | 새로 작성한 `server-local`이 upstream 클라이언트 자체 계정/결산 코드로 10/10 상호운용 통과 (기기 미검증) |
+| 오프라인 타임어택 최소 백엔드는 가능한가? | **가능(데스크톱 검증)** | 새로 작성한 `server-local`이 upstream 클라이언트 자체 계정/결산 코드로 10/10 상호운용 통과, 실제 빌드+리소스로 로그인→로비→타임어택 레이스 시작까지 외부 요청 0건 (§11). 완주·결산 화면과 Android 기기는 미검증 |
 
 **권장안:** upstream 서버 이식(MySQL→SQLite 포팅) 대신, 필요한 HTTP 계약만 구현하는 **독자 작성 로컬 데이터 서비스(`server-local`)** 를 앱 안에서 **127.0.0.1 루프백 전용**으로 띄우고, **클라이언트 정적 파일도 같은 루프백 origin에서 서빙(same-origin)** 하는 구조.
 
@@ -73,8 +73,11 @@ Android 앱 (Codex: CLI-001)
 | `POST /api/account/starter` | 구현 | 캐릭터 2/3, 페인트·염색 4–7 (upstream 문서 기준), 1회만 |
 | `POST /api/timeattack/settle` | 구현(연습) | 완주 exp10/lucci20, 개인 최고기록 +20/+50, 일일 50회, 10초–1시간, `requestId` 멱등·충돌 409. `mode:"ranked"`는 409 `NO_RANKED_ENTRY` |
 | `GET /api/timeattack/ranking` | 구현(로컬) | 이 기기의 로컬 프로필 연습 기록 상위 10, `hasReplay:false` |
+| `GET/PUT /api/account/profile` | 구현 | 클라이언트 계정 프로필(장비·즐겨찾기·마이룸·차고) 저장, 없으면 404 `PROFILE_NOT_FOUND`, 최대 1 MiB. upstream의 장비 소유 검사는 생략(오프라인 상점 없음) |
+| `GET /api/timeattack/missions` | 빈 응답 | `goals:[]`, `duel:null` — 연습 목표·듀얼 데이터는 원본 게임 데이터라 LIC-001 이후 |
+| `GET /api/notices`, `GET /api/lobby/promos` | 빈 응답 | 로비 패널이 오류 없이 빈 상태로 표시 |
 | `GET /multiplayer-config.js`, `GET /multiplayer/healthz`, `GET /local/diagnostics` | 구현 | 설정 주입 / 헬스체크 / 미지원 경로 집계 |
-| 미션·듀얼·리플레이·상점·퀘스트·메신저·클럽·멀티플레이 등 | **미구현** | 404 `OFFLINE_UNSUPPORTED` — 홈 로비 진입에 어떤 것이 실제로 필요한지는 리소스가 있는 기기 실행으로 `/local/diagnostics`를 수집해 결정 |
+| 리플레이·상점·퀘스트·메신저·클럽·멀티플레이·맵 공방 등 | **미구현** | 404 `OFFLINE_UNSUPPORTED`. 실제 부팅에서 관찰된 미구현 호출과 영향은 §11 참고 |
 
 ## 6. 위협 모델 (로컬 전용)
 
@@ -100,14 +103,17 @@ Android 앱 (Codex: CLI-001)
 | T6 | `server-local` 실행 후 **upstream 클라이언트의 TypeScript 코드**(`fetchAuthConfig`, `registerAccount`, `openStoredSession`, `claimStarter`, `settleTimeAttack`, `settleTimeAttackRun`, `fetchTimeAttackRanking`, `loginAccount`)로 호출 (tsx, 로컬 전용 스크립트, 커밋 안 함) | **10/10 PASS** |
 | T7 | `server-local` 프로세스 재시작 후 재로그인 | exp/lucci 유지 **PASS** |
 | T8 | curl: `Host: evil.example` → 421, `Origin: https://evil.example` → 403, `-listen 0.0.0.0:0` → 거부 | **PASS** |
+| T9 | upstream 클라이언트 실제 빌드 + 리소스로 데스크톱 headless Chromium 부팅 (`server-local -web`, same-origin) | 로그인 → 온보딩 → 홈 로비 → 싱글 → 연습 타임어택 준비 → **레이스 시작·주행 PASS** (§11) |
+| T10 | 같은 환경에서 secure context 확인 (`http://127.0.0.1:<port>`) | `isSecureContext`, `crypto.subtle`, `crypto.randomUUID`, OPFS, WebGL2 모두 true |
+| T11 | 부팅~레이스 중 외부(비-루프백) 요청 수 | **0** |
+| T12 | 새 브라우저 컨텍스트에서 재로그인 → 서버 저장 프로필로 온보딩 없이 로비 진입, 페이지 리로드 시 저장 토큰으로 자동 로그인 | **PASS** |
 
 ## 8. 미검증 (기기 테스트 전 — 주장하지 않음)
 
 - ARM64 **실행** (이 환경에 ARM 에뮬레이션 없음; 빌드만 확인)
 - Android 기기/에뮬레이터, WebView 내 실제 게임 로딩, 비행기 모드, 재부팅 후 지속성, 배터리/발열/메모리
-- 리소스(LFS)를 포함한 실제 클라이언트 부팅 → 홈 로비 → 타임어택 완주 흐름 (리소스 미취득)
-- 홈 로비 진입 시 추가로 필요한 엔드포인트 목록 (`/local/diagnostics`로 수집 예정)
-- WebView에서 `http://127.0.0.1` secure context, OPFS 동작
+- **실제 게임에서 랩 완주 → 결산(`POST /api/timeattack/settle`) → 결과 화면** (데스크톱에서도 미완: 자동 주행으로 완주하지 못함. 결산 계약 자체는 T6에서 upstream 클라이언트 함수로 검증)
+- Android WebView에서 `http://127.0.0.1` secure context, OPFS 동작 (데스크톱 Chromium에서는 T10 확인)
 - jniLibs 실행 vs c-shared 라이브러리 방식
 
 ## 9. 문제점 / 블로커
@@ -119,6 +125,38 @@ Android 앱 (Codex: CLI-001)
 ## 10. 다음 작업
 
 1. (Codex 협의) same-origin 루프백 구조 확정, 바이너리 패키징·수명주기 방식 결정.
-2. (owner 승인 시, 로컬 전용) 리소스를 받아 데스크톱 Chromium에서 클라이언트를 `server-local -web`로 띄워 부팅→타임어택 흐름 및 미지원 엔드포인트 수집.
-3. 수집 결과로 최소 스텁 추가 (예: 공지/퀘스트/프로모 빈 목록), 미션·듀얼은 단계적.
+2. 사람이 직접(또는 기기에서) 연습 타임어택을 완주해 결산·결과 화면·기록 유지 확인.
+3. 메신저 재연결 루프 처리(§11), `/api/records` 프로필 동기화 저장 여부 결정, 미션·듀얼은 LIC-001 이후.
 4. DEV-001 기기 검증 시나리오: 설치 → 비행기 모드 → 회원가입 → 결산 → 강제 종료/재부팅 → 기록 유지.
+
+## 11. 실제 클라이언트 부팅 검증 (owner 승인 후, 로컬 전용)
+
+**리소스 취득:** pinned 체크아웃의 Git LFS 객체 3,286개를 `media.githubusercontent.com/media/kbl13350/KartSim/ca6a07c…/<path>`(upstream 공식 LFS)에서 받아 각 객체의 SHA-256 OID를 검증 — 3,285개 일치, 4.5 GiB. 1개(`client/assets/locale-ui/race/ko/stage_/mqReady/btn_set_4.png`, **한국어 UI 에셋**)는 upstream에서 404 — upstream에 보고할 가치가 있음. `git lfs pull`은 세션 git 프록시가 막았고, upstream `download_resources.py`의 비밀번호 보호 사이트는 쓰지 않았음. 리소스·빌드 산출물은 모두 저장소 밖 세션 임시 디렉터리에만 있음.
+
+**빌드:** `VITE_MULTIPLAYER_SAME_ORIGIN=1 VITE_MULTIPLAYER_TRANSPORT=websocket npx vite build` + `tools/link-build-assets.mjs` → `server-local -listen 127.0.0.1:41271 -web client/dist`. 클라이언트 코드 수정 없음.
+
+**흐름 (headless Chromium, SwiftShader, 1280×720, Playwright로 실제 클릭/키 입력):**
+
+| 단계 | 결과 | 호출 |
+|---|---|---|
+| 첫 실행 | 리소스 로딩 후 DOM 로그인 창 | `GET /multiplayer/auth/config` 200 |
+| UI 로그인 | 성공 | `POST /multiplayer/auth/login`, `GET /api/account`, `GET /api/inventory` 200 |
+| 계정 프로필 | 처음엔 `OFFLINE_UNSUPPORTED`로 **부팅 중단** → `GET/PUT /api/account/profile` 구현 후 통과 | `GET` 404 `PROFILE_NOT_FOUND` → 온보딩 후 `PUT` 200 |
+| 온보딩(캐릭터 생성) | 성공 | `POST /api/account/starter` 200 |
+| 홈 로비 | 표시 (레벨·지갑·캐릭터·카트) | `GET /api/notices`, `GET /api/lobby/promos` (스텁 후 200) |
+| 싱글(单人游戏) → 计时赛 → 练习计时赛 | 준비 화면, 트랙 `village_R01` | `GET /api/timeattack/missions` (스텁 후 200, "연습 목표 없음" 표시) |
+| 시작(F5) | **레이스 시작, 키보드 주행·복위(R) 동작** | `GET /api/vehicle-settings` 404 (클라이언트가 빈 설정으로 계속) |
+| 완주 | **미검증** — 색 기반 자동 조향 실험이 급커브에서 반복 정지 | — |
+
+**관찰된 미구현 호출과 영향:**
+
+| 호출 | 영향 | 제안 |
+|---|---|---|
+| `GET/WS /api/messenger/state`, `/api/messenger/ws` | 백오프하며 계속 재연결 (모바일 배터리·로그 소음) | 빈 상태 + 즉시 종료 WS, 또는 클라이언트 설정으로 비활성 — Codex와 협의 |
+| `GET /api/records/<owner>/ghost-summary-index` | 404 → 클라이언트가 무시 (로컬 저장 유지) | 선택: 기기 간 백업용 저장 |
+| `GET /api/maps` | 맵 공방 목록 실패 (부팅에는 영향 없음) | 빈 목록 스텁 |
+| `GET /api/vehicle-settings` | 빈 설정으로 계속 | 필요 시 빈 응답 |
+
+**의미:** 수정하지 않은 upstream 클라이언트가 같은 origin의 `server-local`만으로 외부 네트워크 없이 로그인부터 타임어택 레이스 시작까지 동작함을 데스크톱에서 확인. Android WebView와 ARM64 실행, 완주·결산은 여전히 미검증.
+
+**라이선스 관련 추가 관찰:** 클라이언트 진입점(`src/main.ts`)이 `src/generated/world.js`, `src/generated/app.js`(원본 번들에서 생성된 호환 모듈)를 직접 import하므로, 게임 실행에는 LIC-001 대상 코드가 필수.
