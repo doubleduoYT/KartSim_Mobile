@@ -107,9 +107,26 @@ at the old origin. Signing in again recovered onboarding, the synthetic
 95,123 ms practice record and the original settlement response. The
 pinned client also stores its remembered token in localStorage. Plan for
 re-authentication when binding a new port and test it with the actual
-client before choosing a recovery flow. The integration used the input
-diagnostic page and synthetic API payloads. Android execution and a
-resource-backed race remain pending.
+client before finalizing the recovery flow.
+
+A follow-up on SRV-001 commit `bdf3f38941886a34379500e70c2156c909a799ad`
+used the same browser and save directory with an explicit port on restart.
+The browser kept its token and could read the saved record without signing
+in again. A separate process listening on the expected port caused the
+service to exit with status 1 before emitting readiness. The harness made
+no request to the competing listener. When restarted on a different port,
+re-authentication recovered the same result as before.
+
+For the Android integration, persist a preferred port per installation
+and attempt to reuse it. Require a readiness origin that matches the
+requested address and a successful health check before navigation. On
+conflict, launch a new service on a free loopback port and save the new
+port only after readiness and health checks pass. Tell the user when this
+requires signing in again. Browser-side preferences, ghosts and cached
+resources can remain associated with the old origin even though the
+server retains records. The browser checks used the original input
+diagnostic and synthetic API payloads. Android execution and an actual
+race finish remain pending.
 
 [srv]: https://github.com/doubleduoYT/KartSim_Mobile/pull/6
 
