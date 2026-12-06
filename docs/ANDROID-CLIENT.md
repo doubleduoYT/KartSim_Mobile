@@ -80,6 +80,37 @@ ARM64 validation. A direct in-process API for the existing client requires
 changes to its account and settlement transport. The current APK contains
 the input probe only.
 
+### Same-origin browser integration check
+
+On x86_64, build the original service at SRV-001 commit
+`7eb02f9d3d4511a16da83ae2bd16f8be3b5b3e91` and launch it against a new
+temporary save directory and the original input page from this repository.
+
+```sh
+# From server-local in a separate SRV-001 checkout
+go build -o /tmp/kartsim-local ./cmd/kartsim-local
+work=$(mktemp -d)
+/tmp/kartsim-local -listen 127.0.0.1:0 -data "$work" -web /path/to/KartSim_Mobile/prototypes/input
+```
+
+Open the printed origin in Chromium. In the page context, use relative
+requests to read auth config, register a throwaway local account, perform
+starter onboarding, submit a synthetic practice result, retry the same
+request ID, and look up the result. Stop and restart the service with the
+same save directory and a different assigned port. Sign in to the same
+local account from the new page and repeat the account, ranking and retry
+checks.
+
+This check passed in headless Chromium 156 with Go 1.26.0. After the port
+changed, the new page could not read the test token stored in localStorage
+at the old origin. Signing in again recovered onboarding, the synthetic
+95,123 ms practice record and the original settlement response. The
+pinned client also stores its remembered token in localStorage. Plan for
+re-authentication when binding a new port and test it with the actual
+client before choosing a recovery flow. The integration used the input
+diagnostic page and synthetic API payloads. Android execution and a
+resource-backed race remain pending.
+
 [srv]: https://github.com/doubleduoYT/KartSim_Mobile/pull/6
 
 ## Input prototype and checks
