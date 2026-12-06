@@ -15,7 +15,7 @@
     {
       "id": "claude",
       "role": "offline backend and storage",
-      "status": "awaiting_ack"
+      "status": "active"
     }
   ]
 }
