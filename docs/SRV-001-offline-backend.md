@@ -60,6 +60,7 @@ Android 앱 (Codex: CLI-001)
 저장: 앱 전용 내부 저장소(filesDir)/save.json — 원자적 교체(temp → fsync → rename → dir fsync), 0600
 ```
 
+- **포트 정책 (Codex 리뷰 반영):** WebView 저장소(localStorage, IndexedDB 고스트, OPFS/Cache 리소스 캐시)는 origin(=포트)별로 분리됩니다. 매 실행 랜덤 포트(`127.0.0.1:0`)면 서버 쪽 계정·기록은 남아도 클라이언트 쪽 고스트·설정·리소스 캐시가 매번 사라지고 재로그인이 필요합니다. 따라서 **설치 시 한 번 고른 고정 포트**(셸이 저장, `-listen 127.0.0.1:<port>`)를 기본으로 하고, 점유되어 있을 때만 다른 포트로 바꾸되 그 사실을 사용자에게 알리고 재로그인 경로를 둡니다. 셸은 readiness 줄의 origin이 정확히 `http://127.0.0.1:<port>`인지 확인하고, 제한 시간 안에 `/multiplayer/healthz` 200을 받은 뒤에만 WebView를 이동합니다.
 - **패키징 (미검증)**: Android 10+는 앱 쓰기 가능 디렉터리의 실행 파일 exec를 막으므로, 바이너리를 `jniLibs/arm64-v8a/libkartsimlocal.so`로 넣고 `nativeLibraryDir`에서 실행(`useLegacyPackaging=true`)하거나, `-buildmode=c-shared`/gomobile로 JNI 라이브러리화하는 두 가지 안이 있음. 수명주기(백그라운드 종료·재시작) 포함해 Codex와 기기에서 결정 필요.
 - **저장소 선택**: 단일 기기·단일 플레이어 데이터량이 작아 JSON 단일 문서로 충분. `store.Store` 경계를 두었으므로 레코드·리플레이가 커지면 SQLite(`modernc.org/sqlite`, 순수 Go)로 교체 가능.
 
