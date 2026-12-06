@@ -13,7 +13,7 @@
 | Redis가 필수인가? | **아니오** | Redis 없이 기동 실측: 약 15초 대기 후 "MySQL-only caches" 모드, 멀티플레이 엔드포인트만 503 |
 | Go 서비스가 android/arm64로 빌드되나? | **예, 단 우회 필요** | `GOOS=android`는 `github.com/wlynxg/anet`(pion 의존) linkname 오류. `-ldflags=-checklinkname=0` 또는 `GOOS=linux` 정적 빌드로 성공 |
 | 클라이언트에 오프라인/게스트 경로가 있나? | **없음** | `client/src/account/login-gate.ts`: "There is no guest or offline path". 데이터 서비스 연결이 필수 |
-| 오프라인 타임어택 최소 백엔드는 가능한가? | **가능(데스크톱 검증)** | 새로 작성한 `server-local`이 upstream 클라이언트 자체 계정/결산 코드로 10/10 상호운용 통과, 실제 빌드+리소스로 로그인→로비→타임어택 레이스 시작까지 외부 요청 0건 (§11). 완주·결산 화면과 Android 기기는 미검증 |
+| 오프라인 타임어택 최소 백엔드는 가능한가? | **가능(데스크톱 검증)** | 새로 작성한 `server-local`이 upstream 클라이언트 자체 계정/결산 코드로 10/10 상호운용 통과, 실제 빌드+리소스로 로그인→로비→타임어택 레이스 시작까지 외부 요청 0건 (§11), 1줄 테스트 훅 빌드로 완주→결산 200→재시작 후 기록 유지 (§11.1). Android 기기·ARM64 실행은 미검증 |
 
 **권장안:** upstream 서버 이식(MySQL→SQLite 포팅) 대신, 필요한 HTTP 계약만 구현하는 **독자 작성 로컬 데이터 서비스(`server-local`)** 를 앱 안에서 **127.0.0.1 루프백 전용**으로 띄우고, **클라이언트 정적 파일도 같은 루프백 origin에서 서빙(same-origin)** 하는 구조.
 
@@ -108,12 +108,13 @@ Android 앱 (Codex: CLI-001)
 | T10 | 같은 환경에서 secure context 확인 (`http://127.0.0.1:<port>`) | `isSecureContext`, `crypto.subtle`, `crypto.randomUUID`, OPFS, WebGL2 모두 true |
 | T11 | 부팅~레이스 중 외부(비-루프백) 요청 수 | **0** |
 | T12 | 새 브라우저 컨텍스트에서 재로그인 → 서버 저장 프로필로 온보딩 없이 로비 진입, 페이지 리로드 시 저장 토큰으로 자동 로그인 | **PASS** |
+| T13 | 1줄 테스트 훅 빌드(로컬 전용)로 연습 타임어택 자동 완주 → 결산 → 서버 재시작 후 랭킹·exp 확인 | **PASS** (데스크톱, §11.1) |
 
 ## 8. 미검증 (기기 테스트 전 — 주장하지 않음)
 
 - ARM64 **실행** (이 환경에 ARM 에뮬레이션 없음; 빌드만 확인)
 - Android 기기/에뮬레이터, WebView 내 실제 게임 로딩, 비행기 모드, 재부팅 후 지속성, 배터리/발열/메모리
-- **실제 게임에서 랩 완주 → 결산(`POST /api/timeattack/settle`) → 결과 화면** (데스크톱에서도 미완: 자동 주행으로 완주하지 못함. 결산 계약 자체는 T6에서 upstream 클라이언트 함수로 검증)
+- 실제 게임 완주 → 결산은 **데스크톱 Chromium + 테스트 훅 빌드에서만** 확인(§11.1). 수정하지 않은 빌드로 사람이 직접 완주한 경우와 기기에서의 완주는 미검증
 - Android WebView에서 `http://127.0.0.1` secure context, OPFS 동작 (데스크톱 Chromium에서는 T10 확인)
 - jniLibs 실행 vs c-shared 라이브러리 방식
 
@@ -126,7 +127,7 @@ Android 앱 (Codex: CLI-001)
 ## 10. 다음 작업
 
 1. (Codex 협의) same-origin 루프백 구조 확정, 바이너리 패키징·수명주기 방식 결정.
-2. 사람이 직접(또는 기기에서) 연습 타임어택을 완주해 결산·결과 화면·기록 유지 확인.
+2. 수정하지 않은 빌드로 사람이 직접(또는 기기에서) 연습 타임어택 완주 — §11.1의 훅 빌드 결과를 기기에서 재확인.
 3. 메신저 재연결 루프 처리(§11), `/api/records` 프로필 동기화 저장 여부 결정, 미션·듀얼은 LIC-001 이후.
 4. DEV-001 기기 검증 시나리오: 설치 → 비행기 모드 → 회원가입 → 결산 → 강제 종료/재부팅 → 기록 유지.
 
@@ -147,7 +148,7 @@ Android 앱 (Codex: CLI-001)
 | 홈 로비 | 표시 (레벨·지갑·캐릭터·카트) | `GET /api/notices`, `GET /api/lobby/promos` (스텁 후 200) |
 | 싱글(单人游戏) → 计时赛 → 练习计时赛 | 준비 화면, 트랙 `village_R01` | `GET /api/timeattack/missions` (스텁 후 200, "연습 목표 없음" 표시) |
 | 시작(F5) | **레이스 시작, 키보드 주행·복위(R) 동작** | `GET /api/vehicle-settings` 404 (클라이언트가 빈 설정으로 계속) |
-| 완주 | **미검증** — 색 기반 자동 조향 실험이 급커브에서 반복 정지 | — |
+| 완주 → 결산 | **PASS (테스트 훅 빌드, §11.1)** — 수정하지 않은 빌드에서는 미검증 | `POST /api/timeattack/settle` 200, `PUT /api/records/<owner>/ghost-summary-index` 404 (무시됨) |
 
 **관찰된 미구현 호출과 영향:**
 
@@ -158,6 +159,26 @@ Android 앱 (Codex: CLI-001)
 | `GET /api/maps` | 맵 공방 목록 실패 (부팅에는 영향 없음) | 빈 목록 스텁 |
 | `GET /api/vehicle-settings` | 빈 설정으로 계속 | 필요 시 빈 응답 |
 
-**의미:** 수정하지 않은 upstream 클라이언트가 같은 origin의 `server-local`만으로 외부 네트워크 없이 로그인부터 타임어택 레이스 시작까지 동작함을 데스크톱에서 확인. Android WebView와 ARM64 실행, 완주·결산은 여전히 미검증.
+**의미:** 수정하지 않은 upstream 클라이언트가 같은 origin의 `server-local`만으로 외부 네트워크 없이 로그인부터 타임어택 레이스 시작까지 동작함을 데스크톱에서 확인. 완주·결산은 테스트 훅 빌드로 데스크톱에서 확인(§11.1). Android WebView와 ARM64 실행은 여전히 미검증.
 
 **라이선스 관련 추가 관찰:** 클라이언트 진입점(`src/main.ts`)이 `src/generated/world.js`, `src/generated/app.js`(원본 번들에서 생성된 호환 모듈)를 직접 import하므로, 게임 실행에는 LIC-001 대상 코드가 필수.
+
+### 11.1 완주 → 결산 (데스크톱, 테스트 훅 빌드 — 기기 테스트 아님)
+
+사람 입력 없이 완주하기 위해 **로컬 전용** 테스트 빌드를 따로 만들었다. 이 빌드와 제어 스크립트는 저장소에 올리지 않았다 (upstream 코드가 포함된 산출물).
+
+- **빌드 변경 (1줄):** Vite 플러그인이 `src/timeattack/driving-loop.ts`에서 입력 처리 직전에 `globalThis.__ksAuto?.(stage, effectiveNowMs);` 한 줄을 넣는다. 함수가 정의되지 않으면 아무것도 하지 않는다. 물리·결산·네트워크 코드는 바꾸지 않았다.
+- **제어기:** 페이지에서 런타임에 정의. 트랙 섹션의 중심선 프레임을 따라가는 pure-pursuit 조향. 입력은 게임 터치 버튼과 같은 `input.setTouchAction`(전진/좌/우/복위)으로만 넣는다. 진행 거리가 6–7초간 늘지 않으면 복위.
+- **실행:** `server-local -listen 127.0.0.1:41271 -web client/dist-autotest`, 계정 `driver1`, 연습 타임어택 `village_R01`, 표준 속도, 개인전 부스터.
+
+| 확인 항목 | 결과 |
+|---|---|
+| 레이스 완주 (여러 랩) | **PASS** — 기록 06:21.04, 충돌 74회 (제어기 튜닝 중 역주행·재시작이 포함된 기록) |
+| `POST /api/timeattack/settle` | **200** (서버 요청 로그) |
+| 서버 저장 상태 | exp 0→30 (완주 10 + 신기록 20), lucci 20000→20070 (20 + 50), `bestMs` 381041, 일일 카운트 1, 결산 멱등 항목 1개 — §5 규칙과 일치 |
+| 클라이언트 표시 | 레이스 후 준비 화면 "目前记录"에 최고기록 06:21:04, 충돌 74회 표시 |
+| 서버 재시작 후 | 재로그인 → `GET /api/timeattack/ranking` 1위 381041 ms, `GET /api/account` exp 30 유지 |
+| `PUT /api/records/<owner>/ghost-summary-index` | 404 `OFFLINE_UNSUPPORTED` — 클라이언트가 무시하고 계속 |
+
+**한계:** 1줄 훅이 들어간 빌드다. 화면 출력·입력은 headless Chromium의 SwiftShader 렌더링이다. 전용 결과(시상) 화면이 따로 떴는지는 캡처 간격 때문에 확인하지 못했고, 완주 뒤 준비 화면에 기록이 반영된 것만 확인했다.
+
