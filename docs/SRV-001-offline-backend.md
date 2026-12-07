@@ -231,3 +231,15 @@ gradle -PlocalServer=<bin> -PbundledClient=<stage> :game:assembleDebug
 | 이 APK 내용으로 실제 게임 | 수정하지 않은 클라이언트(훅 없음)로 headless Chromium에서 신규 계정 회원가입 → 온보딩(배경 다운로드 완료) → 로비 → 연습 타임어택 → **레이스 시작, 키보드 주행 197 km/h**. 같은 파일 집합으로 신규 계정 완주 → 결산 200을 훅 빌드에서 확인(T13과 같은 방식) |
 | Android 실행 | **미검증**: 이 환경에 KVM·ARM 기기가 없다. WebView에서 1.2 GB APK의 설치·로딩 시간·메모리, 실제 ARM64 서버 실행은 기기에서 확인해야 한다 |
 
+## 13. 첫 기기 테스트 (owner, 2026-12-07) — 실패와 수정
+
+**owner 기기 결과 (실제 ARM64 Android):** 앱 실행 직후 "The local server could not start." 서버가 READY 전에 종료됐다.
+
+**원인 (재현함):** 새 설치에는 `files/local-saves`가 아직 없다. 단일 writer 잠금(`1756617`)이 그 디렉터리에 `save.json.lock`를 만들려다 ENOENT로 종료 코드 1을 냈다. 그 전에는 저장할 때 디렉터리를 만들었기 때문에 문제가 없었다. 내 테스트는 모두 디렉터리를 미리 만들어 두어서 이 경로를 놓쳤다. x86_64에서 `-data <없는 경로>/local-saves`로 같은 오류를 재현했다.
+
+**수정:** `store.Open`이 잠금 전에 저장 디렉터리를 `0700`으로 만든다. `TestOpenCreatesMissingSaveDirectory`를 추가했고, 계약 에뮬레이터도 이제 없는 데이터 디렉터리로 시작한다. 둘 다 PASS.
+
+**진단 개선 (Android 패치, Codex에 전달):** 서버 stderr를 logcat(`KartSimLocal`)으로 보내고, 실패 화면에 종료 코드를 표시한다.
+
+**확인된 것 (기기):** APK 설치, 앱 실행, 런처의 ARM64 서버 프로세스 시작 시도. **미확인:** ARM64에서 서버가 READY까지 가는지(수정 후 기기 재시험 필요).
+

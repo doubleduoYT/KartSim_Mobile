@@ -159,6 +159,10 @@ func Open(path string) (st *Store, err error) {
 	if path == "" {
 		return st, nil
 	}
+	// The save directory does not exist on a fresh install (Android files/local-saves).
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
 	if st.lock, err = lockFile(path + ".lock"); err != nil {
 		return nil, err
 	}

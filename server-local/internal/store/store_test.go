@@ -153,3 +153,16 @@ func TestMemoryStoreHasNoLock(t *testing.T) {
 	a.Close()
 	b.Close()
 }
+
+func TestOpenCreatesMissingSaveDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "files", "local-saves") // fresh install: nothing exists yet
+	st, err := Open(filepath.Join(dir, "save.json"))
+	if err != nil {
+		t.Fatalf("first launch: %v", err)
+	}
+	defer st.Close()
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Fatalf("save directory %v %v", info, err)
+	}
+}
