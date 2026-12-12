@@ -21,7 +21,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - name: Backend unit tests and builds
         working-directory: server-local
         run: |
@@ -33,6 +32,7 @@ jobs:
       - name: Android SDK and resource-free APK
         working-directory: android
         run: |
+          test -n "$ANDROID_HOME"
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
           chmod +x gradlew
           ./gradlew --no-daemon -PlocalServer="$RUNNER_TEMP/kartsim-arm64" :game:assembleDebug :game:lintDebug
