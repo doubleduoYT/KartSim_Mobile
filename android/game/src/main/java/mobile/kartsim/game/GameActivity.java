@@ -26,13 +26,15 @@ public final class GameActivity extends Activity {
             return;
         }
         File web = new File(local, "client");
-        if (!new File(web, "index.html").isFile()) {
+        boolean bundled = hasBundledClient();
+        if (!bundled && !new File(web, "index.html").isFile()) {
             showMessage("Install the local KartSim client files in this app's files/client directory.");
             return;
         }
         new Thread(() -> {
             try {
-                LocalServer.Session session = LocalServer.start(getApplicationContext(), web);
+                LocalServer.Session session = LocalServer.start(getApplicationContext(), web,
+                    bundled ? new File(getApplicationInfo().sourceDir) : null);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     if (session.portChanged) {
@@ -44,11 +46,21 @@ public final class GameActivity extends Activity {
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()) {
-                        showMessage("The local server could not start. Check the ARM64 build and local installation.");
+                        android.util.Log.w("KartSimLocal", "Startup failed: " + error.getClass().getSimpleName());
+                        showMessage("The local server could not start. " + LocalServer.safeFailure(error)
+                            + "\nDiagnostic tag: KartSimLocal");
                     }
                 });
             }
         }, "kartsim-start").start();
+    }
+
+    private boolean hasBundledClient() {
+        try (java.io.InputStream ignored = getAssets().open("client/index.html")) {
+            return true;
+        } catch (java.io.IOException missing) {
+            return false;
+        }
     }
 
     private void showMessage(String message) {

@@ -37,7 +37,7 @@ final class LocalServer {
         }
     }
 
-    static synchronized Session start(Context context, File web) throws Exception {
+    static synchronized Session start(Context context, File web, File apk) throws Exception {
         if (process != null && process.isAlive()) {
             return new Session(origin, false);
         }
@@ -45,7 +45,7 @@ final class LocalServer {
         int preferred = preferences.getInt("port", 0);
         for (int port : new int[] {preferred, 0}) {
             try {
-                origin = launch(context, web, port);
+                origin = launch(context, web, apk, port);
                 int actualPort = new URL(origin).getPort();
                 preferences.edit().putInt("port", actualPort).apply();
                 return new Session(origin, preferred != 0 && preferred != actualPort);
@@ -56,13 +56,18 @@ final class LocalServer {
         throw new IOException("Could not bind the local server.");
     }
 
-    private static String launch(Context context, File web, int port) throws Exception {
+    private static String launch(Context context, File web, File apk, int port) throws Exception {
         File executable = new File(context.getApplicationInfo().nativeLibraryDir, "libkartsimlocal.so");
         File saves = new File(context.getFilesDir(), "local-saves");
         byte[] key = random(32);
-        Process child = new ProcessBuilder(executable.getAbsolutePath(),
-            "-listen", "127.0.0.1:" + port, "-data", saves.getAbsolutePath(),
-            "-web", web.getAbsolutePath(), "-launch-key-stdin").start();
+        java.util.List<String> command = new java.util.ArrayList<>(java.util.Arrays.asList(
+            executable.getAbsolutePath(), "-listen", "127.0.0.1:" + port,
+            "-data", saves.getAbsolutePath(), "-web", web.getAbsolutePath(), "-launch-key-stdin"));
+        if (apk != null) {
+            command.add("-web-zip");
+            command.add(apk.getAbsolutePath());
+        }
+        Process child = new ProcessBuilder(command).start();
 
         CompletableFuture<String> ready = new CompletableFuture<>();
         Thread output = new Thread(() -> {
@@ -73,8 +78,10 @@ final class LocalServer {
                         ready.complete(line.substring("KARTSIM_LOCAL_READY ".length()));
                     }
                 }
-                if (child.waitFor() == 4) ready.completeExceptionally(new PortInUse());
-                else ready.completeExceptionally(new IOException("The local server stopped before readiness."));
+                int exit = child.waitFor();
+                android.util.Log.i("KartSimLocal", "Local backend exit code: " + exit);
+                if (exit == 4) ready.completeExceptionally(new PortInUse());
+                else ready.completeExceptionally(new StartupExit(exit));
             } catch (Exception error) {
                 ready.completeExceptionally(error);
             }
@@ -149,6 +156,25 @@ final class LocalServer {
             }
         } finally {
             connection.disconnect();
+        }
+    }
+
+    static String safeFailure(Throwable error) {
+        Throwable cause = error;
+        while (cause instanceof java.util.concurrent.ExecutionException && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        if (cause instanceof StartupExit) return "Backend exit " + ((StartupExit) cause).code + ".";
+        if (cause instanceof java.util.concurrent.TimeoutException) return "Startup timed out.";
+        if (cause instanceof PortInUse) return "Local port unavailable.";
+        return "Startup verification failed (" + cause.getClass().getSimpleName() + ").";
+    }
+
+    private static final class StartupExit extends IOException {
+        final int code;
+        StartupExit(int code) {
+            super("Backend exited before readiness: " + code);
+            this.code = code;
         }
     }
 

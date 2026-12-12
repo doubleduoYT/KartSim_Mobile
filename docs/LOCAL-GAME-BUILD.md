@@ -37,10 +37,10 @@ and cannot be played. For a locally connected test device:
 
 ```sh
 # From pinned upstream client/
-dest=/sdcard/Android/data/mobile.kartsim.game.local/files/client
+dest=/sdcard/Android/data/com.hgsoft.kartsim.androidport/files/client
 adb shell mkdir -p "$dest"
 tar -C dist -chf - . | adb shell -T "tar -xf - -C '$dest'"
-adb shell am start -n mobile.kartsim.game.local/mobile.kartsim.game.GameActivity
+adb shell am start -n com.hgsoft.kartsim.androidport/mobile.kartsim.game.GameActivity
 ```
 
 The app restarts a dead server when the Activity is recreated. The server
@@ -80,3 +80,7 @@ A desktop client build and APK signature check do not establish Android
 runtime compatibility.
 
 [contract]: https://github.com/doubleduoYT/KartSim_Mobile/issues/1#issuecomment-7454816320
+
+## Integration candidate v0.1.1-alpha
+
+This candidate combines CLI-001 3a1c7e5f6b4e78e322d81d3a1e2797d86cacf09e and SRV-001 87d78add13de4610ebfdf762ef3b20d59e507bad (including fresh-save-directory fix). Package is com.hgsoft.kartsim.androidport, version code 2. Public test artifacts must contain no upstream assets. For authorized local-only builds, the optional -PbundledClient property takes a directory containing client/index.html; assets are stored uncompressed and underscore-prefixed directories retained. Do not publish such builds. The Android launcher reports sanitized startup exit codes without logging backend stderr or launch keys. Existing release-signed builds cannot be updated by a different debug signing key; use a disposable test installation or owner signing key. Device execution remains a release gate. Test clean install, clear-data only on a disposable profile, first launch, offline login/race, restart and persistence. No test result is implied by this integration.

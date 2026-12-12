@@ -2,7 +2,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="false"
-        android:label="KartSim Mobile Local"
+        android:label="KartSim Mobile"
         android:networkSecurityConfig="@xml/local_network"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
