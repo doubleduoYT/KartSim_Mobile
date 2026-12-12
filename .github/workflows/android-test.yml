@@ -3,7 +3,7 @@ on:
   push:
     branches: ['chatgpt/integration-v0.1.1']
   pull_request:
-    branches: [develop]
+    branches: [develop, 'chatgpt/integration-v0.1.1']
   workflow_dispatch:
 permissions:
   contents: read
@@ -49,6 +49,21 @@ jobs:
           mkdir -p test-artifact
           cp "$apk" test-artifact/KartSim-Mobile-v0.1.1-alpha-ARM64-debug.apk
           (cd test-artifact && sha256sum *.apk > SHA256SUMS)
+      - name: Verify synthetic APK asset packaging
+        working-directory: android
+        run: |
+          fixture="$RUNNER_TEMP/kartsim-asset-fixture"
+          mkdir -p "$fixture/client/__p3553"
+          printf '<!doctype html><title>HGSoft test fixture</title>' > "$fixture/client/index.html"
+          printf '0123456789' > "$fixture/client/__p3553/test.bin"
+          ./gradlew --no-daemon -PlocalServer="$RUNNER_TEMP/kartsim-arm64" -PbundledClient="$fixture" :game:assembleDebug
+          python3 - <<'PYTHON'
+          from zipfile import ZipFile, ZIP_STORED
+          with ZipFile("game/build/outputs/apk/debug/game-debug.apk") as apk:
+              entry = apk.getinfo("assets/client/__p3553/test.bin")
+              assert entry.compress_type == ZIP_STORED
+              assert apk.read(entry) == b"0123456789"
+          PYTHON
       - uses: actions/upload-artifact@v4
         with:
           name: KartSim-Mobile-v0.1.1-alpha-resource-free-test

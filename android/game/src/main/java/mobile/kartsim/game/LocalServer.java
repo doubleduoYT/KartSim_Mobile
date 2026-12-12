@@ -62,7 +62,7 @@ final class LocalServer {
         byte[] key = random(32);
         java.util.List<String> command = new java.util.ArrayList<>(java.util.Arrays.asList(
             executable.getAbsolutePath(), "-listen", "127.0.0.1:" + port,
-            "-data", saves.getAbsolutePath(), "-web", web.getAbsolutePath(), "-launch-key-stdin"));
+            "-data", saves.getAbsolutePath(), "-web", web.getAbsolutePath(), "-launch-key-stdin", "-exit-on-stdin-close"));
         if (apk != null) {
             command.add("-web-zip");
             command.add(apk.getAbsolutePath());
@@ -100,9 +100,10 @@ final class LocalServer {
         errors.start();
 
         try {
-            try (java.io.OutputStream stdin = child.getOutputStream()) {
-                stdin.write((Base64.encodeToString(key, BASE64_FLAGS) + "\n").getBytes(StandardCharsets.US_ASCII));
-            }
+            // The open pipe ties the child to the Android app process across Activity recreation.
+            java.io.OutputStream stdin = child.getOutputStream();
+            stdin.write((Base64.encodeToString(key, BASE64_FLAGS) + "\n").getBytes(StandardCharsets.US_ASCII));
+            stdin.flush();
             String candidate = new JSONObject(ready.get(10, TimeUnit.SECONDS)).getString("origin");
             if (!candidate.matches("http://127\\.0\\.0\\.1:[1-9][0-9]{0,4}")) {
                 throw new IOException("Invalid local server origin.");

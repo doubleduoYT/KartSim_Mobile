@@ -3,11 +3,15 @@ package mobile.kartsim.game;
 import android.app.Activity;
 import android.net.Uri;
 import android.os.Bundle;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
@@ -28,7 +32,7 @@ public final class GameActivity extends Activity {
         File web = new File(local, "client");
         boolean bundled = hasBundledClient();
         if (!bundled && !new File(web, "index.html").isFile()) {
-            showMessage("Install the local KartSim client files in this app's files/client directory.");
+            showMessage("Install the local KartSim client files in this app's files/client directory.", true);
             return;
         }
         new Thread(() -> {
@@ -48,7 +52,7 @@ public final class GameActivity extends Activity {
                     if (!isFinishing() && !isDestroyed()) {
                         android.util.Log.w("KartSimLocal", "Startup failed: " + error.getClass().getSimpleName());
                         showMessage("The local server could not start. " + LocalServer.safeFailure(error)
-                            + "\nDiagnostic tag: KartSimLocal");
+                            + "\nDiagnostic tag: KartSimLocal", true);
                     }
                 });
             }
@@ -64,10 +68,23 @@ public final class GameActivity extends Activity {
     }
 
     private void showMessage(String message) {
+        showMessage(message, false);
+    }
+
+    private void showMessage(String message, boolean retry) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(32, 24, 32, 24);
         TextView text = new TextView(this);
-        text.setPadding(32, 24, 32, 24);
         text.setText(message);
-        setContentView(text);
+        panel.addView(text);
+        if (retry) {
+            Button button = new Button(this);
+            button.setText("Retry");
+            button.setOnClickListener(view -> recreate());
+            panel.addView(button);
+        }
+        setContentView(panel);
     }
 
     private void open(String origin) {
@@ -89,6 +106,27 @@ public final class GameActivity extends Activity {
             }
 
             @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                recover(view, "The game display stopped. Retry to reopen KartSim Mobile.");
+                return true;
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame()) {
+                    recover(view, "The local game page could not load. Retry to reopen KartSim Mobile.");
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+                if (request.isForMainFrame()) {
+                    recover(view, "The local game page returned HTTP " + response.getStatusCode()
+                        + ". Retry to reopen KartSim Mobile.");
+                }
+            }
+
+            @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 if (allowed(request.getUrl())) return null;
                 return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
@@ -97,6 +135,13 @@ public final class GameActivity extends Activity {
         });
         setContentView(browser);
         browser.loadUrl(origin + "/");
+    }
+
+    private void recover(WebView view, String message) {
+        if (browser != view) return;
+        browser = null;
+        showMessage(message, true);
+        view.destroy();
     }
 
     @Override
