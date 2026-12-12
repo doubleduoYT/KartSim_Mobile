@@ -2,7 +2,7 @@
 //
 //	kartsim-local -data <dir> [-listen 127.0.0.1:0] [-web <client build dir>]
 //	              [-web-zip <app.apk> [-web-zip-prefix assets/client/]]
-//	              [-launch-key-stdin] [-allow-origin <origin>]
+//	              [-launch-key-stdin [-exit-on-stdin-close]] [-allow-origin <origin>]
 //	              [-tracks tracks.local.json] [-levels levels.local.json]
 //
 // It refuses any listen address that is not loopback. With port 0 the OS
@@ -76,12 +76,16 @@ func run() error {
 	webZip := flag.String("web-zip", "", "optional zip (e.g. this app's APK) holding the built client")
 	webZipPrefix := flag.String("web-zip-prefix", "assets/client/", "directory of the client inside -web-zip")
 	keyStdin := flag.Bool("launch-key-stdin", false, "read a base64url 32-byte launch key from the first stdin line")
+	exitOnStdinClose := flag.Bool("exit-on-stdin-close", false, "shut down when the launcher closes its stdin pipe")
 	tracksFile := flag.String("tracks", "", "optional JSON array of allowed track IDs")
 	levelsFile := flag.String("levels", "", "optional JSON array of cumulative exp per level")
 	var allowed origins
 	flag.Var(&allowed, "allow-origin", "extra origin allowed to call the API (repeatable)")
 	flag.Parse()
 
+	if *exitOnStdinClose && !*keyStdin {
+		return errors.New("-exit-on-stdin-close requires -launch-key-stdin")
+	}
 	if *dataDir == "" {
 		return errors.New("-data is required")
 	}
@@ -147,12 +151,20 @@ func run() error {
 	}
 	server := &http.Server{Handler: service.Handler(), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
+	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithCancel(signals)
+	defer cancel()
+	if *exitOnStdinClose {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			cancel()
+		}()
+	}
 	ready, _ := json.Marshal(map[string]any{"origin": cfg.Origin, "pid": os.Getpid()})
 	fmt.Printf("KARTSIM_LOCAL_ORIGIN=%s\nKARTSIM_LOCAL_READY %s\n", cfg.Origin, ready)
 	logger.Info("kartsim-local started", "origin", cfg.Origin, "data", *dataDir)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
