@@ -33,7 +33,11 @@ jobs:
         working-directory: android
         run: |
           test -n "$ANDROID_HOME"
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]; then
+            sdkmanager_bin="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n 1)"
+            test -n "$sdkmanager_bin"
+            "$sdkmanager_bin" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
           chmod +x gradlew
           ./gradlew --no-daemon -PlocalServer="$RUNNER_TEMP/kartsim-arm64" :game:assembleDebug :game:lintDebug
       - name: Verify resource-free APK
