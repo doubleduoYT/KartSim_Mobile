@@ -1,0 +1,21 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'KartSimInputProbe'
+include ':app'
+
+// The local game shell requires a separately built Android ARM64 server.
+if (providers.gradleProperty('localServer').isPresent()) {
+    include ':game'
+}
