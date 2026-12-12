@@ -18,14 +18,19 @@ their respective checkouts:
 CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -ldflags='-s -w' \
   -o /absolute/local/path/kartsim-local-arm64 ./cmd/kartsim-local
 
-# Pinned upstream checkout, from client
-npm ci --no-audit --no-fund
-npm run build
+# From the KartSim Mobile checkout; install the pinned upstream dependencies first
+(cd /absolute/local/path/KartSim-upstream/client && npm ci --no-audit --no-fund)
+./tools/build-local-client.sh /absolute/local/path/KartSim-upstream
 
 # KartSim Mobile checkout, from android
 ./gradlew -PlocalServer=/absolute/local/path/kartsim-local-arm64 :game:assembleDebug
 adb install -r game/build/outputs/apk/debug/game-debug.apk
 ```
+
+Use this build script when replacing an earlier local client. A plain upstream
+`npm run build` defaults to port 8787 for account requests, while the Android
+backend chooses a port per installation. The script selects the page's own
+origin at runtime without changing the upstream source.
 
 The APK contains the ARM64 executable and the Android shell. The original
 client build and mirror are supplied as local companion files. After the
@@ -45,7 +50,7 @@ adb shell am start -n com.hgsoft.kartsim.androidport/mobile.kartsim.game.GameAct
 
 The app restarts a dead server when the Activity is recreated. The server
 lives across Activity recreation, holds the backend save lock, and
-stores saves under app-internal storage. It authenticates its loopback
+stores saves under app-internal storage. If the Android process exits, the launcher pipe closes and the backend drains requests before releasing the save lock. It authenticates its loopback
 origin before navigation, persists the preferred port, and reports when
 a collision forces a new port and sign-in. The asset-only probe retains
 its no-network manifest. WebView's request callback cannot observe every
