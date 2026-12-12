@@ -1,0 +1,7 @@
+# INT-001 / DEV-001 stability checkpoint
+
+Hub: https://github.com/doubleduoYT/KartSim_Mobile/issues/1#issuecomment-7650443091
+
+PR #8 / codex/v0.1.1-stability → chatgpt/integration-v0.1.1. Base 8693f6a, head 88646a4. Codex implemented launcher pipe lifetime, WebView recovery/retry, documented same-origin client build command and Maven Central mirror for CI runners after HTTP 429. Host Go vet/race, real Go backend synthetic account/reward/restart smoke, Node 3/3, local ARM64 assembly/lint/signature and AGP synthetic stored __p3553 all passed. CI 48966456267 passed at 6a6c4f0. On unmodified pinned upstream source rebuilt with the new script, desktop Chromium with off-origin requests blocked reached login UI, signed into a throwaway local account and read authenticated /api/account; WebGL2 context available. No ARM64 device/compatible emulator here. Actual on-device first run, race finish, WebView/touch/performance remain pending, so no v0.2 migration or v0.1.1 pre-release. Existing v0.1.0 small APK signer differs from this build; original signing key required for an in-place upgrade. Existing v0.1.0 release also lists a 1.2 GB Bundled APK; contents/rights not verified, no changes made.
+
+Final CI 48966573255 passed on 88646a4, including resource-free ARM64 APK, signature, synthetic AGP packaging, and artifact upload. Run: https://github.com/doubleduoYT/KartSim_Mobile/actions/runs/48966573255 .
