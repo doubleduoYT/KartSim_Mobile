@@ -2,6 +2,7 @@
 """Write the integrity manifest used by the Android import screen."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 
@@ -16,6 +17,14 @@ def main():
     for path in ("index.html", "__p3553/resources", "__p3553/archive-index"):
         if not (dist / path).is_file():
             parser.error(f"missing {path} under {dist}")
+    try:
+        resource_index = json.loads((dist / "__p3553/resources").read_text(encoding="utf-8"))
+        if resource_index["version"] != "p3553" or not resource_index["files"]:
+            raise ValueError("unsupported or empty resource index")
+        packs = {f"p3553/{entry['name']}": (entry["size"], entry["sha256"])
+                 for entry in resource_index["files"]}
+    except (KeyError, TypeError, ValueError) as error:
+        parser.error(f"invalid KartSim resource index: {error}")
     lines = []
     visited = set()
 
@@ -40,7 +49,12 @@ def main():
                     parser.error(f"Git LFS pointer found at {relative}")
                 stream.seek(0)
                 checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+            expected = packs.pop(relative, None)
+            if expected is not None and expected != (path.stat().st_size, checksum):
+                parser.error(f"resource size or SHA-256 mismatch: {relative}")
             lines.append(f"{checksum}  {relative}\n")
+    if packs:
+        parser.error(f"missing resource listed in index: {next(iter(packs))}")
     target = dist / MANIFEST
     if target.is_symlink():
         parser.error(f"refusing to replace symlink {target}")
