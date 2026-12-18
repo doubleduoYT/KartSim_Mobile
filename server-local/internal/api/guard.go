@@ -59,6 +59,9 @@ func (a *API) corsOrigin(origin string) bool {
 }
 
 func (a *API) hostAllowed(host string) bool {
+	if a.cfg.Embedded {
+		return host == "appassets.androidplatform.net"
+	}
 	h, port, err := net.SplitHostPort(host)
 	if err != nil || port != a.port {
 		return false

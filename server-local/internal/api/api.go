@@ -35,10 +35,15 @@ import (
 	"kartsim-mobile/server-local/internal/webfs"
 )
 
+// EmbeddedOrigin is the reserved Android WebView asset origin.
+const EmbeddedOrigin = "https://appassets.androidplatform.net"
+
 // Config configures one API instance.
 type Config struct {
 	// Origin is this listener's own origin, e.g. "http://127.0.0.1:41234".
 	Origin string
+	// Embedded enables only EmbeddedOrigin for direct, in-process dispatch.
+	Embedded bool
 	// AllowedOrigins may call the API cross-origin (e.g. a WebView asset
 	// origin). Empty means same-origin only.
 	AllowedOrigins []string
@@ -74,7 +79,11 @@ type API struct {
 // New validates cfg and returns the API.
 func New(cfg Config, st *store.Store) (*API, error) {
 	u, err := url.Parse(cfg.Origin)
-	if err != nil || u.Scheme != "http" || u.Port() == "" || u.Path != "" ||
+	if cfg.Embedded {
+		if cfg.Origin != EmbeddedOrigin || cfg.Web != nil || cfg.WebDir != "" || len(cfg.AllowedOrigins) != 0 {
+			return nil, errors.New("api: invalid embedded configuration")
+		}
+	} else if err != nil || u.Scheme != "http" || u.Port() == "" || u.Path != "" ||
 		!IsLoopbackListen(u.Host) || u.Scheme+"://"+u.Host != cfg.Origin {
 		return nil, fmt.Errorf("api: Origin must be an http loopback origin with a port, got %q", cfg.Origin)
 	}
