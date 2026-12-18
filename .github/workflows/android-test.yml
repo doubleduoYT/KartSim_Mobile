@@ -3,7 +3,7 @@ on:
   push:
     branches: ['chatgpt/integration-v0.1.1']
   pull_request:
-    branches: [develop, 'chatgpt/integration-v0.1.1', 'codex/v0.1.1-stability']
+    branches: [develop, 'chatgpt/integration-v0.1.1', 'codex/v0.1.1-stability', 'codex/android-resource-import']
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,6 +28,8 @@ jobs:
           go test -race -count=1 ./...
           go build -o "$RUNNER_TEMP/kartsim-host" ./cmd/kartsim-local
           timeout 30s python3 ../tools/ci/smoke.py "$RUNNER_TEMP/kartsim-host"
+          go build -buildmode=c-shared -o "$RUNNER_TEMP/libkartsim-mobile.so" ./cmd/kartsim-mobile
+          timeout 30s python3 ../tools/ci/embedded_smoke.py "$RUNNER_TEMP/libkartsim-mobile.so"
           CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/kartsim-arm64" ./cmd/kartsim-local
       - name: Android SDK and resource-free APK
         working-directory: android
@@ -44,10 +46,10 @@ jobs:
         run: |
           apk=android/game/build/outputs/apk/debug/game-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$apk" | grep -F "package: name='com.hgsoft.kartsim.androidport' versionCode='2' versionName='0.1.1-alpha'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$apk" | grep -F "package: name='com.hgsoft.kartsim.androidport' versionCode='3' versionName='0.2.0-alpha'"
           python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); names=z.namelist(); assert "lib/arm64-v8a/libkartsimlocal.so" in names; assert not any(n.startswith("assets/client/") for n in names)' "$apk"
           mkdir -p test-artifact
-          cp "$apk" test-artifact/KartSim-Mobile-v0.1.1-alpha-ARM64-debug.apk
+          cp "$apk" test-artifact/KartSim-Mobile-v0.2.0-alpha-ARM64-debug.apk
           (cd test-artifact && sha256sum *.apk > SHA256SUMS)
       - name: Verify synthetic APK asset packaging
         working-directory: android
@@ -66,6 +68,6 @@ jobs:
           PYTHON
       - uses: actions/upload-artifact@v4
         with:
-          name: KartSim-Mobile-v0.1.1-alpha-resource-free-test
+          name: KartSim-Mobile-v0.2.0-alpha-resource-free-test
           path: test-artifact/
           if-no-files-found: error
