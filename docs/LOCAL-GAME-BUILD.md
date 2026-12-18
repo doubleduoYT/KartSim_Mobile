@@ -75,6 +75,32 @@ been tested. The desktop smoke reached the resource loading and account
 connection screens, then timed out waiting for the login form. It did not
 establish login or playability for this specific launcher/backend build.
 
+## Import from the Android app
+
+Prepare the local same-origin build as shown above. After acquiring the full
+licensed resource set, write its checksum manifest from the KartSim Mobile
+checkout. Keep the resulting files on your own device.
+
+```sh
+python3 tools/prepare-client-import.py /absolute/local/path/KartSim-upstream/client/dist
+# Optional ZIP. The archive must contain index.html at its root.
+(cd /absolute/local/path/KartSim-upstream/client/dist && zip -r -0 /absolute/local/path/KartSim-client.zip .)
+```
+
+On first launch, choose **Import game ZIP** or **Import game folder** in
+KartSim Mobile and select the ZIP or the prepared `dist` folder. Use storage
+that supports files larger than 4 GiB for a full ZIP. Allow enough free space
+for the source, the staged copy and any existing installation. The app shows
+copied bytes, verifies the package checksum list and checks the packs listed
+by the resource index. Package checksums detect corruption relative to the
+prepared files. Resource permissions and provenance come from how you
+acquired them.
+
+In the game, use Android Back and select **Manage game files** to replace
+the installed client. If loading or verification fails, choose the files
+again. The previous client is kept until the replacement is verified.
+The server save directory is separate from the installed client.
+
 ## On-device checks
 
 On an ARM64 phone, confirm the ABI, OS and WebView version. Start in airplane
