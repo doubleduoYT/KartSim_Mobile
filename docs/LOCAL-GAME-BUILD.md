@@ -83,7 +83,7 @@ checkout. Keep the resulting files on your own device.
 
 ```sh
 python3 tools/prepare-client-import.py /absolute/local/path/KartSim-upstream/client/dist
-# Optional ZIP. The archive must contain index.html at its root.
+# Optional ZIP. The archive may contain the prepared client under a single wrapper.
 (cd /absolute/local/path/KartSim-upstream/client/dist && zip -r -0 /absolute/local/path/KartSim-client.zip .)
 ```
 

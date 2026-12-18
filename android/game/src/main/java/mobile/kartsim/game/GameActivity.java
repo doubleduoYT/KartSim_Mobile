@@ -10,6 +10,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.window.OnBackInvokedDispatcher;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ServiceWorkerController;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -29,7 +30,9 @@ public final class GameActivity extends Activity {
     private static final int PICK_ZIP = 101;
     private static final int PICK_FOLDER = 102;
     private static final AtomicBoolean IMPORTING = new AtomicBoolean();
+    private static final Object START_LOCK = new Object();
     private WebView browser;
+    private PortlessWeb portless;
     private File client;
 
     @Override
@@ -61,21 +64,50 @@ public final class GameActivity extends Activity {
             showImportOptions("Choose prepared KartSim game files to install for offline play.");
             return;
         }
+        boolean preferPortless = getPreferences(MODE_PRIVATE).getBoolean("portless", false);
+        boolean usePortless = preferPortless && new File(client, "index.html").isFile() && PortlessWeb.supported();
         new Thread(() -> {
             try {
-                LocalServer.Session session = LocalServer.start(getApplicationContext(), client,
-                    bundled ? new File(getApplicationInfo().sourceDir) : null);
+                LocalServer.Session session;
+                synchronized (START_LOCK) {
+                    if (usePortless) {
+                        LocalServer.stop();
+                        PortlessWeb.start(new File(getFilesDir(), "local-saves"));
+                        String script = readPortlessScript();
+                        PortlessWeb transport = new PortlessWeb(client);
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && !isDestroyed()) {
+                                try {
+                                    open(PortlessWeb.ORIGIN, transport, script);
+                                } catch (RuntimeException error) {
+                                    switchToLoopback("Could not attach the in-app backend.");
+                                }
+                            }
+                        });
+                        return;
+                    }
+                    PortlessWeb.stop();
+                    session = LocalServer.start(getApplicationContext(), client,
+                        bundled ? new File(getApplicationInfo().sourceDir) : null);
+                }
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     if (session.portChanged) {
                         Toast.makeText(this, "Local port changed. Sign in again to access your saved records.",
                             Toast.LENGTH_LONG).show();
                     }
-                    open(session.origin);
+                    if (preferPortless) {
+                        Toast.makeText(this, "In-app mode unavailable. Using local server.", Toast.LENGTH_LONG).show();
+                    }
+                    open(session.origin, null, null);
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()) {
+                        if (usePortless) {
+                            switchToLoopback("Could not start the in-app backend.");
+                            return;
+                        }
                         android.util.Log.w("KartSimLocal", "Startup failed: " + error.getClass().getSimpleName());
                         showMessage("The local server could not start. " + LocalServer.safeFailure(error)
                             + "\nDiagnostic tag: KartSimLocal", true);
@@ -83,6 +115,21 @@ public final class GameActivity extends Activity {
                 });
             }
         }, "kartsim-start").start();
+    }
+
+    private String readPortlessScript() throws java.io.IOException {
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(
+                getAssets().open("portless.js"), java.nio.charset.StandardCharsets.UTF_8))) {
+            StringBuilder result = new StringBuilder();
+            for (String line; (line = reader.readLine()) != null;) result.append(line).append('\n');
+            return result.toString();
+        }
+    }
+
+    private void switchToLoopback(String reason) {
+        getPreferences(MODE_PRIVATE).edit().putBoolean("portless", false).apply();
+        Toast.makeText(this, reason + " Switching to local server.", Toast.LENGTH_LONG).show();
+        recreate();
     }
 
     private void showImportOptions(String message) {
@@ -178,8 +225,14 @@ public final class GameActivity extends Activity {
         showContent(panel);
     }
 
-    private void open(String origin) {
+    private void open(String origin, PortlessWeb transport, String script) {
+        portless = transport;
         browser = new WebView(this);
+        if (transport == null) {
+            ServiceWorkerController.getInstance().getServiceWorkerWebSettings().setBlockNetworkLoads(false);
+        } else {
+            transport.attach(browser, script);
+        }
         WebSettings settings = browser.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -219,6 +272,7 @@ public final class GameActivity extends Activity {
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                if (transport != null) return transport.serve(request);
                 if (allowed(request.getUrl())) return null;
                 return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
                     Collections.emptyMap(), null);
@@ -247,7 +301,13 @@ public final class GameActivity extends Activity {
     private void recover(WebView view, String message) {
         if (browser != view) return;
         browser = null;
-        showMessage(message, true);
+        boolean experimental = portless != null;
+        disposeTransport();
+        if (experimental) {
+            switchToLoopback(message);
+        } else {
+            showMessage(message, true);
+        }
         view.destroy();
     }
 
@@ -257,15 +317,30 @@ public final class GameActivity extends Activity {
             finish();
             return;
         }
+        boolean inApp = portless != null;
+        String[] actions = PortlessWeb.supported() && new File(client, "index.html").isFile()
+            ? new String[] {"Resume", "Manage game files", "Close game",
+                inApp ? "Use local server" : "Try in-app backend"}
+            : new String[] {"Resume", "Manage game files", "Close game"};
         new android.app.AlertDialog.Builder(this)
-            .setItems(new String[] {"Resume", "Manage game files", "Close game"}, (dialog, option) -> {
+            .setItems(actions, (dialog, option) -> {
                 if (option == 1) {
                     WebView view = browser;
                     browser = null;
+                    disposeTransport();
                     showImportOptions("Choose a replacement game ZIP or folder.");
                     view.destroy();
                 } else if (option == 2) {
                     finish();
+                } else if (option == 3) {
+                    new android.app.AlertDialog.Builder(this)
+                        .setMessage("Changing the backend keeps your account records. Sign-in, browser preferences, "
+                            + "ghosts and map drafts are stored separately in each mode.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Switch backend", (confirm, button) -> {
+                            getPreferences(MODE_PRIVATE).edit().putBoolean("portless", !inApp).apply();
+                            recreate();
+                        }).show();
                 }
             })
             .show();
@@ -283,12 +358,20 @@ public final class GameActivity extends Activity {
         super.onPause();
     }
 
+    private void disposeTransport() {
+        if (portless != null) {
+            portless.dispose();
+            portless = null;
+        }
+    }
+
     @Override
     protected void onDestroy() {
         if (browser != null) {
             setContentView(new TextView(this));
             browser.destroy();
         }
+        disposeTransport();
         super.onDestroy();
     }
 }

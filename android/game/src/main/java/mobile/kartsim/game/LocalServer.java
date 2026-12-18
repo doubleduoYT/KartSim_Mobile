@@ -56,6 +56,20 @@ final class LocalServer {
         throw new IOException("Could not bind the local server.");
     }
 
+    static synchronized void stop() throws IOException, InterruptedException {
+        if (process == null) return;
+        process.getOutputStream().close();
+        if (!process.waitFor(7, TimeUnit.SECONDS)) {
+            process.destroy();
+            if (!process.waitFor(2, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                if (!process.waitFor(2, TimeUnit.SECONDS)) throw new IOException("Local server is still running.");
+            }
+        }
+        process = null;
+        origin = null;
+    }
+
     private static String launch(Context context, File web, File apk, int port) throws Exception {
         File executable = new File(context.getApplicationInfo().nativeLibraryDir, "libkartsimlocal.so");
         File saves = new File(context.getFilesDir(), "local-saves");

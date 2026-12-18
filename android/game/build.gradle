@@ -11,8 +11,8 @@ android {
         applicationId 'com.hgsoft.kartsim.androidport'
         minSdk 26
         targetSdk 35
-        versionCode 3
-        versionName '0.2.0-alpha'
+        versionCode 4
+        versionName '0.2.1-alpha'
         ndk { abiFilters 'arm64-v8a' }
     }
 
@@ -42,6 +42,14 @@ android {
 def serverBinary = rootProject.file(providers.gradleProperty('localServer').get())
 def stageServer = tasks.register('stageServer', Sync) {
     from(serverBinary) { rename { 'libkartsimlocal.so' } }
+    def embedded = providers.gradleProperty('embeddedServer')
+    if (embedded.isPresent()) {
+        def nativeLibrary = rootProject.file(embedded.get())
+        from(nativeLibrary) { rename { 'libkartsim_mobile.so' } }
+        doFirst {
+            if (!nativeLibrary.isFile()) throw new GradleException("Missing embedded server: ${nativeLibrary}")
+        }
+    }
     into layout.buildDirectory.dir('generated/server/arm64-v8a')
     doFirst {
         if (!serverBinary.isFile()) {
@@ -52,6 +60,7 @@ def stageServer = tasks.register('stageServer', Sync) {
 tasks.named('preBuild').configure { dependsOn stageServer }
 
 dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
 }
