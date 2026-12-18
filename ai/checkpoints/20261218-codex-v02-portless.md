@@ -1,0 +1,5 @@
+# v0.2.0-alpha checkpoint
+
+PR #10 (base #9 68ce249, head c429db0) CI run 50274741522 passed. Resource-free v0.2.0-alpha ARM64 test APK and checksums: artifact 17216088868. Go tests verified two-way save compatibility, same-directory writer exclusion, origin/route/size bounds, and native ABI account re-open on Linux. Android uses the #8 loopback path and #9 importer; portless JNI/WebView integration and Android device testing remain pending. Repeated desktop run on current loopback code reached Village Highway practice and keyboard acceleration, with off-origin browser requests blocked. Finish/real rewards remain unverified this run; synthetic settlement and persistence passed. Inspected prior public bundled ZIP using ranges: 243 stored game files, 81 p3553 packs, index digest and 3 sample packs match pinned upstream. Signer certificate declared HGSoft; full signature and redistribution rights unverified. Owner-local signing script verified that it rejects a mismatched test key. No release created.
+
+https://github.com/doubleduoYT/KartSim_Mobile/issues/1#issuecomment-7837537885
