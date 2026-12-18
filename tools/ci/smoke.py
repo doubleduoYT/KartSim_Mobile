@@ -5,10 +5,12 @@ import hashlib
 import hmac
 import json
 import pathlib
+import queue
 import secrets
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.request
 import zipfile
 
@@ -28,12 +30,24 @@ def server(saves, archive, listen="127.0.0.1:0"):
         try:
             child.stdin.write(b64(key) + "\n")
             child.stdin.flush()
-            for line in child.stdout:
-                if line.startswith("KARTSIM_LOCAL_READY "):
-                    origin = json.loads(line.split(" ", 1)[1])["origin"]
-                    break
-            else:
+            ready = queue.Queue(maxsize=1)
+
+            def read_ready():
+                for line in child.stdout:
+                    if line.startswith("KARTSIM_LOCAL_READY "):
+                        ready.put(line)
+                        return
+                ready.put(None)
+
+            reader = threading.Thread(target=read_ready, daemon=True)
+            reader.start()
+            try:
+                line = ready.get(timeout=10)
+            except queue.Empty as error:
+                raise AssertionError("Backend readiness timed out") from error
+            if line is None:
                 raise AssertionError("Backend exited before readiness")
+            origin = json.loads(line.split(" ", 1)[1])["origin"]
             assert origin.startswith("http://127.0.0.1:")
             if listen != "127.0.0.1:0":
                 assert origin == "http://" + listen

@@ -3,7 +3,7 @@ on:
   push:
     branches: ['chatgpt/integration-v0.1.1']
   pull_request:
-    branches: [develop, 'chatgpt/integration-v0.1.1']
+    branches: [develop, 'chatgpt/integration-v0.1.1', 'codex/v0.1.1-stability']
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
             "$sdkmanager_bin" 'platforms;android-35' 'build-tools;35.0.0'
           fi
           chmod +x gradlew
-          ./gradlew --no-daemon -PlocalServer="$RUNNER_TEMP/kartsim-arm64" :game:assembleDebug :game:lintDebug
+          ./gradlew --no-daemon -PlocalServer="$RUNNER_TEMP/kartsim-arm64" :game:assembleDebug :game:lintDebug :game:testDebugUnitTest
       - name: Verify resource-free APK
         run: |
           apk=android/game/build/outputs/apk/debug/game-debug.apk

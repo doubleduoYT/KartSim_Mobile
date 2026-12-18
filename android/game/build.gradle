@@ -50,3 +50,8 @@ def stageServer = tasks.register('stageServer', Sync) {
     }
 }
 tasks.named('preBuild').configure { dependsOn stageServer }
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
