@@ -39,6 +39,7 @@ final class ClientImport {
     private final Map<String, Entry> files = new HashMap<>();
     private final Progress progress;
     private long bytes;
+    private File clientRoot;
 
     private record Entry(long size, String digest) {}
 
@@ -92,11 +93,11 @@ final class ClientImport {
         try {
             ClientImport importer = new ClientImport(staging, progress);
             copier.copy(importer);
-            importer.verify();
+            File verified = importer.verify();
             if (client.exists() && !client.renameTo(backup)) {
                 throw new IOException("Could not preserve the existing game files.");
             }
-            if (!staging.renameTo(client)) {
+            if (!verified.renameTo(client)) {
                 restore(client);
                 throw new IOException("Could not activate the imported game files.");
             }
@@ -179,8 +180,12 @@ final class ClientImport {
                 bytes += count;
                 size += count;
                 if (bytes > MAX_BYTES) throw new IOException("The import exceeds the 20 GiB limit.");
-                if (size > MAX_METADATA && (path.equals(CHECKSUMS) || path.equals(RESOURCE_INDEX))) {
+                if (size > MAX_METADATA && (path.equals(CHECKSUMS) || path.endsWith("/" + CHECKSUMS)
+                        || path.equals(RESOURCE_INDEX) || path.endsWith("/" + RESOURCE_INDEX))) {
                     throw new IOException("Import metadata is too large.");
+                }
+                if (bytes >= nextReport && staging.getUsableSpace() < 16L * 1024 * 1024) {
+                    throw new IOException("Not enough free space to finish importing the game files.");
                 }
                 output.write(buffer, 0, count);
                 sha.update(buffer, 0, count);
@@ -193,7 +198,19 @@ final class ClientImport {
         files.put(path, new Entry(size, hex(sha.digest())));
     }
 
-    private void verify() throws IOException {
+    private File verify() throws IOException {
+        String prefix = locateClient();
+        clientRoot = prefix.isEmpty() ? staging : new File(staging, prefix);
+        if (!prefix.isEmpty()) {
+            Map<String, Entry> relative = new HashMap<>();
+            for (Map.Entry<String, Entry> entry : files.entrySet()) {
+                if (entry.getKey().startsWith(prefix)) {
+                    relative.put(entry.getKey().substring(prefix.length()), entry.getValue());
+                }
+            }
+            files.clear();
+            files.putAll(relative);
+        }
         require("index.html");
         require(ARCHIVE_INDEX);
         require(RESOURCE_INDEX);
@@ -236,6 +253,21 @@ final class ClientImport {
         } catch (JSONException error) {
             throw new IOException("Invalid KartSim resource index.", error);
         }
+        return clientRoot;
+    }
+
+    private String locateClient() throws IOException {
+        String chosen = null;
+        for (String path : files.keySet()) {
+            if (!path.equals(CHECKSUMS) && !path.endsWith("/" + CHECKSUMS)) continue;
+            String directory = path.substring(0, path.length() - CHECKSUMS.length());
+            if (!files.containsKey(directory + "index.html") || !files.containsKey(directory + RESOURCE_INDEX)) continue;
+            if (chosen != null) throw new IOException("Multiple prepared game clients found. Choose one client.");
+            chosen = directory;
+        }
+        if (chosen == null) throw new IOException("Could not find a prepared client with index.html, "
+            + RESOURCE_INDEX + " and " + CHECKSUMS + " in the same directory.");
+        return chosen;
     }
 
     private Entry require(String path) throws IOException {
@@ -246,7 +278,7 @@ final class ClientImport {
 
     private BufferedReader reader(String path) throws IOException {
         return new BufferedReader(new InputStreamReader(
-            new java.io.FileInputStream(new File(staging, path)), StandardCharsets.UTF_8));
+            new java.io.FileInputStream(new File(clientRoot, path)), StandardCharsets.UTF_8));
     }
 
     private static void checkPath(String path) throws IOException {

@@ -3,7 +3,7 @@ on:
   push:
     branches: ['chatgpt/integration-v0.1.1']
   pull_request:
-    branches: [develop, 'chatgpt/integration-v0.1.1', 'codex/v0.1.1-stability', 'codex/android-resource-import']
+    branches: [develop, 'chatgpt/integration-v0.1.1', 'codex/v0.1.1-stability', 'codex/android-resource-import', 'codex/v0.2-portless-transport']
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,7 +30,28 @@ jobs:
           timeout 30s python3 ../tools/ci/smoke.py "$RUNNER_TEMP/kartsim-host"
           go build -buildmode=c-shared -o "$RUNNER_TEMP/libkartsim-mobile.so" ./cmd/kartsim-mobile
           timeout 30s python3 ../tools/ci/embedded_smoke.py "$RUNNER_TEMP/libkartsim-mobile.so"
+          gcc -shared -fPIC -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/linux" \
+            -Wl,-rpath,'$ORIGIN' -o "$RUNNER_TEMP/libkartsim_mobile.so" \
+            ./cmd/kartsim-mobile/jni_android.c -L "$RUNNER_TEMP" -l:libkartsim-mobile.so
+          javac -d "$RUNNER_TEMP" ../android/game/src/main/java/mobile/kartsim/game/EmbeddedBackend.java ../tools/ci/EmbeddedJniSmoke.java
+          timeout 30s java -Djava.library.path="$RUNNER_TEMP" -cp "$RUNNER_TEMP" \
+            mobile.kartsim.game.EmbeddedJniSmoke "$RUNNER_TEMP/jni-saves"
+          node --test ../tools/ci/portless.test.mjs
           CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/kartsim-arm64" ./cmd/kartsim-local
+      - name: Build Android JNI backend
+        working-directory: server-local
+        run: |
+          ndk="$ANDROID_HOME/ndk/27.2.12479018"
+          if [ ! -d "$ndk" ]; then
+            sdkmanager_bin="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n 1)"
+            test -n "$sdkmanager_bin"
+            "$sdkmanager_bin" 'ndk;27.2.12479018'
+          fi
+          CC="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" \
+            CGO_ENABLED=1 GOOS=android GOARCH=arm64 go build -buildmode=c-shared -trimpath \
+            -ldflags='-s -w -extldflags=-Wl,-z,max-page-size=16384' \
+            -o "$RUNNER_TEMP/libkartsim_mobile.so" ./cmd/kartsim-mobile
+          readelf -Ws "$RUNNER_TEMP/libkartsim_mobile.so" | grep 'Java_mobile_kartsim_game_EmbeddedBackend_dispatch'
       - name: Android SDK and resource-free APK
         working-directory: android
         run: |
@@ -41,15 +62,15 @@ jobs:
             "$sdkmanager_bin" 'platforms;android-35' 'build-tools;35.0.0'
           fi
           chmod +x gradlew
-          ./gradlew --no-daemon -PlocalServer="$RUNNER_TEMP/kartsim-arm64" :game:assembleDebug :game:lintDebug :game:testDebugUnitTest
+          ./gradlew --no-daemon -PlocalServer="$RUNNER_TEMP/kartsim-arm64" -PembeddedServer="$RUNNER_TEMP/libkartsim_mobile.so" :game:assembleDebug :game:lintDebug :game:testDebugUnitTest
       - name: Verify resource-free APK
         run: |
           apk=android/game/build/outputs/apk/debug/game-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$apk" | grep -F "package: name='com.hgsoft.kartsim.androidport' versionCode='3' versionName='0.2.0-alpha'"
-          python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); names=z.namelist(); assert "lib/arm64-v8a/libkartsimlocal.so" in names; assert not any(n.startswith("assets/client/") for n in names)' "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$apk" | grep -F "package: name='com.hgsoft.kartsim.androidport' versionCode='4' versionName='0.2.1-alpha'"
+          python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); names=z.namelist(); assert {"lib/arm64-v8a/libkartsimlocal.so","lib/arm64-v8a/libkartsim_mobile.so"}.issubset(names); assert not any(n.startswith("assets/client/") for n in names)' "$apk"
           mkdir -p test-artifact
-          cp "$apk" test-artifact/KartSim-Mobile-v0.2.0-alpha-ARM64-debug.apk
+          cp "$apk" test-artifact/KartSim-Mobile-v0.2.1-alpha-ARM64-debug.apk
           (cd test-artifact && sha256sum *.apk > SHA256SUMS)
       - name: Verify synthetic APK asset packaging
         working-directory: android
@@ -68,6 +89,6 @@ jobs:
           PYTHON
       - uses: actions/upload-artifact@v4
         with:
-          name: KartSim-Mobile-v0.2.0-alpha-resource-free-test
+          name: KartSim-Mobile-v0.2.1-alpha-resource-free-test
           path: test-artifact/
           if-no-files-found: error

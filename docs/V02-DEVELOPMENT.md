@@ -1,21 +1,30 @@
 # v0.2.0-alpha development
 
-The Android test APK uses the v0.1.1 loopback app and in-app ZIP/folder importer
-while the portless transport is being developed.
+The v0.2.1-alpha test APK keeps the v0.1.1 loopback backend as the
+default and includes the experimental Android ARM64 JNI backend. Install
+your locally built client using the [import instructions](LOCAL-GAME-BUILD.md#import-from-the-android-app).
 
-## Portless backend boundary
+## Try the in-app backend
 
-`server-local/internal/embedded` dispatches API requests directly to the same
-Go handler used by the loopback process. It opens the same `local-saves/save.json`
-store and takes the same writer lock. The Linux shared-library entry point is
-`server-local/cmd/kartsim-mobile`. Android integration must bind the exact
-appassets origin and main frame in WebView before calling it.
+In the running game, use Android Back and choose **Try in-app backend**.
+This option appears when a locally imported client is installed and the
+WebView supports document-start scripts and message listeners. Select
+**Use local server** to return to loopback. Startup or page-load failures
+in in-app mode also return to loopback.
 
-The transport limits concurrent calls and message sizes and accepts only
-relative API paths. It has no asset or WebSocket interface. JNI, document-start
-bridge, intercepted asset Range responses, WebSocket handling and origin-scoped
-WebView storage migration still need implementation and verification. The
-existing Android resource installer and loopback backend remain available.
+The in-app backend dispatches API messages without binding a port. It
+drains the loopback process before opening the same save directory. The
+writer lock and save format are shared. The WebView origin is separate.
+Sign in with the same local account to access server-side records. Web
+preferences, ghost files, map drafts and caches remain on their respective
+origins. Changing modes does not delete those origins.
+
+Static files stream from the installed client with single-range 206 or
+416 responses. API requests use the same-origin, main-frame message bridge.
+WebSockets are closed locally and service-worker registration is disabled
+in in-app mode. Online socket features and service-worker caching are
+unavailable in this mode. Physical WebView compatibility, complete race
+validation, and long-session measurements are pending.
 
 ## Existing bundled APK
 

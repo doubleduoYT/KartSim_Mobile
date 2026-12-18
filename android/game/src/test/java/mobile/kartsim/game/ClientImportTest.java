@@ -35,6 +35,30 @@ public class ClientImportTest {
     }
 
     @Test
+    public void findsSinglePreparedClientBelowWrapperDirectory() throws Exception {
+        File client = new File(root.getRoot(), "client");
+        Map<String, String> wrapped = new LinkedHashMap<>();
+        fixture().forEach((path, contents) -> wrapped.put("KartSim/client/dist/" + path, contents));
+        wrapped.put("readme.txt", "wrapper metadata");
+        install(client, wrapped);
+        assertEquals("game", new String(Files.readAllBytes(
+            new File(client, "index.html").toPath()), StandardCharsets.UTF_8));
+        assertFalse(new File(client, "readme.txt").exists());
+    }
+
+    @Test
+    public void rejectsAmbiguousPackages() throws Exception {
+        File client = new File(root.getRoot(), "client");
+        Map<String, String> archive = new LinkedHashMap<>();
+        fixture().forEach((path, contents) -> {
+            archive.put("old/" + path, contents);
+            archive.put("new/" + path, contents);
+        });
+        assertThrows(IOException.class, () -> install(client, archive));
+        assertFalse(client.exists());
+    }
+
+    @Test
     public void retainsPreviousClientOnChecksumMismatch() throws Exception {
         File client = root.newFolder("client");
         Files.write(new File(client, "index.html").toPath(), "old".getBytes(StandardCharsets.UTF_8));
